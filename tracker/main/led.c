@@ -9,23 +9,28 @@
 #include "soc/clk_tree_defs.h"
 #include "led.h"
 
-const char *TAG = "jST";
+const char *TAG = "led";
 
 /* Use project configuration menu (idf.py menuconfig) to choose the GPIO to blink,
    or you can edit the following line and set a number here.
 */
 #define BLINK_GPIO 8
 
-uint8_t s_led_state = 0;
-
 led_strip_handle_t led_strip;
 
-void blink_led(void)
+void blink_led(uint32_t time, uint8_t r, uint8_t g, uint8_t b)
+{
+    set_led(r, g, b);
+    vTaskDelay(time / portTICK_PERIOD_MS);
+    set_led(0,0,0);
+}
+
+void set_led(uint8_t r, uint8_t g, uint8_t b)
 {
     /* If the addressable LED is enabled */
-    if (s_led_state) {
+    if (r || g || b) {
         /* Set the LED pixel using RGB from 0 (0%) to 255 (100%) for each color */
-        led_strip_set_pixel(led_strip, 0, 16, 16, 16);
+        led_strip_set_pixel(led_strip, 0, r, g, b);
         /* Refresh the strip to send data */
         led_strip_refresh(led_strip);
     } else {
@@ -36,7 +41,7 @@ void blink_led(void)
 
 void configure_led(void)
 {
-    ESP_LOGI(TAG, "Example configured to blink addressable LED!");
+    ESP_LOGI(TAG, "LED configured");
     /* LED strip initialization with the GPIO and pixels number*/
     led_strip_config_t strip_config = {
         .strip_gpio_num = BLINK_GPIO,
