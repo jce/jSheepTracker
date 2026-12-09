@@ -16,6 +16,9 @@
 #include "esp_timer.h"
 #include "net.h"
 #include "nvs_flash.h"
+#include "data.h"
+#include <inttypes.h>
+#include "secret.h"
 
 #define DEBUG
 
@@ -27,35 +30,14 @@
 static QueueHandle_t s_send_q;
 void send_task(void*);
 
-#define DATA_LEN (2 * 60 * 60) // Data length is 2 hours
-static struct meas_data_s 
-{
-    uint16_t mag_x, mag_y, mag_z;
-    uint16_t acc_x, acc_y, acc_z;
-    uint16_t rot_x, rot_y, rot_z;
-    uint16_t ubat;    
-} data[DATA_LEN] = {0};
-int32_t data_write = 0, data_read = 0;
 
-void add_data(const struct meas_data_s *d)
-{
-    data[data_write] = *d;
-    data_write++;
-    if (data_write >= DATA_LEN)
-        data_write = 0;
-    // Increase the read pointer if applicable. This way the circular buffer contains always
-    // the most recent data.
-    if (data_write == data_read)
-    {
-        data_read++;
-        if (data_read >= DATA_LEN)
-            data_read = 0;
-    }
-}
 
 void measure(void)
 {
-    struct meas_data_s d = {0};
+    meas_data_s d = {0};
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    d.tv = (uint64_t) tv.tv_sec * 1000000 + tv.tv_usec;
     d.ubat = get_vbat_mv();
     add_data(&d);
 }
@@ -76,15 +58,15 @@ void app_main(void)
         //ESP_LOGI("main", "loop: t=%lld", esp_timer_get_time());
         //blink_led(10, 0, 8, 0);
         measure();
-        
-        if (count >= 9)
+
+        count++;
+        if (count >= 10)
         {
             count = 0;
             uint8_t msg = 1;
             ESP_LOGI("main", "sending event to send_task thread");
             xQueueSend(s_send_q, &msg, 0);
         }
-        count++;
 
 #ifdef DEBUG
         vTaskDelay((1000-10) / portTICK_PERIOD_MS);
@@ -101,6 +83,21 @@ void app_main(void)
     vbat_deinit();
 }
 
+bool get_json_record(char *record, size_t reclen)
+{
+    meas_data_s d;
+    bool rv = get_data(&d);
+    if (!rv)
+        return false;
+    snprintf(record, reclen, "{\"t\":%lld, \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"uselessdata\":\"asdfasfasfhashdfkahskdhfkashdkfhaklsdhfkahsdklfhalksjdhflkjahsdlkjfhlkajsdhflkjashdlkjfhaklsjdhflkjashdkjfalksjhdfkashdlkfjhaslkjdhflkajshdfkjahsdkjfhalskjdhflkasjhflkajshdflkjahsdlkfjhaslkdjfhalskjdhflaksjdhflkasjdhflkasjhflkasjhdflkasjhdflkasjhdflkajshdflkasjhdflkajshdflkasjhdf\"}",
+             d.tv, 
+             d.mag_x, d.mag_y, d.mag_z,
+             d.acc_x, d.acc_y, d.acc_z,
+             d.rot_x, d.rot_y, d.rot_z,
+             d.ubat);
+    return true;
+}
+
 void send_task(void *arg)
 {
     while(1)
@@ -115,12 +112,56 @@ void send_task(void *arg)
 
         net_time_sync();
 
-        char json[512];
-        snprintf(json, sizeof(json), 
-                        "{\"sheep\":\"%s\",\"records\":[{\"t_us\":%lld,\"vbat_mv\":%ld}]}",
-                        "Test", (long long)esp_timer_get_time(), get_vbat_mv());
-        esp_err_t r = net_send_batch(json);
-        ESP_LOGI("send", "POST %s", r == ESP_OK ? "ok" : "gefaald");
+        char json[1024];
+        char record[512];
+        bool have_head = false;
+        bool have_one = false;
+        size_t len = 0;
+        while (get_json_record(record, sizeof(record)))
+        {
+            if (len + strlen(record) > sizeof(json) - 3)
+            {
+                // json is full (this new record wont fit), send it.
+                snprintf(json+len, sizeof(json)-len, "]}");
+                esp_err_t r = ESP_FAIL;
+                //for (int i = 0; i < 3 && r != ESP_OK; i++) 
+                //{    
+                    r = net_send_batch(json);    
+                //    if (r != ESP_OK) 
+                //        vTaskDelay(pdMS_TO_TICKS(1000 << i));  // 1s, 2s, 4s
+                //}
+                ESP_LOGI("send1", "POST %s", r == ESP_OK ? "ok" : "failed");
+                have_head = false;
+                have_one = false;
+                len = 0;
+            }
+
+            if (!have_head)
+            {
+                have_head = true;
+                len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"records\":[", SHEEPID);
+            }
+
+            if (have_one)
+            {
+                len += snprintf(json+len, sizeof(json)-len, ",");
+            }
+            
+            len += snprintf(json+len, sizeof(json)-len, "%s", record);
+            have_one = true;
+        }
+        if (len)
+        {
+            snprintf(json+len, sizeof(json)-len, "]}");
+            esp_err_t r = ESP_FAIL;
+            //for (int i = 0; i < 3 && r != ESP_OK; i++) 
+            //{    
+                r = net_send_batch(json);    
+            //    if (r != ESP_OK) 
+            //        vTaskDelay(pdMS_TO_TICKS(1000 << i));  // 1s, 2s, 4s
+            //}
+            ESP_LOGI("send2", "POST %s", r == ESP_OK ? "ok" : "failed");           
+        }
 
         set_led( 0, 0, 0);
         net_wifi_off();
