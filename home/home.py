@@ -36,7 +36,7 @@ class handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
 
         if url.path == '/status':
-            self._send(200, {'ok':True, 'units': {} })
+            self._send_json(200, {'ok':True, 'units': {} })
             return
 
         if url.path == '/fw/latest.json':
@@ -57,11 +57,17 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path != '/ingest':
-            self._send_json(404, {'error':'not found'})
+            self._send_json(404, {'error':'Not found'})
             return
 
         n = int(self.headers.get('Content-Length', 0))
         data = self.rfile.read(n)
+
+        recs = json.loads(data).get('records', [])
+        day = time.strftime('%Y-%m-%d')
+        with open(f'data/jst_{day}.jsonl', 'a') as f:
+            for r in recs:
+                f.write(json.dumps(r) + '\n')
 
         fw = read_latest()
         resp = {'server_time':time.time()}
