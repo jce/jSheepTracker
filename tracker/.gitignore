@@ -1,3 +1,4 @@
 secret.h
 build
-
+managed_components
+*.old

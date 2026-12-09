@@ -8,10 +8,15 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "secret.h"
+#include "esp_netif_sntp.h"
+#include "esp_sntp.h"
+#include "nvs_flash.h"
 
 static const char *TAG = "net";
 static SemaphoreHandle_t s_connected;
 static bool s_net_active = false;
+
+static void sntp_event_cb(struct timeval*);
 
 static void event_handler(void *arg, esp_event_base_t base,
                           int32_t id, void *data)
@@ -49,6 +54,43 @@ void net_init(void)
     esp_wifi_start();
     // veldinstelling; minder piekstroom dan default modem-sleep
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+
+    // Get NTP time from the net.
+    ESP_LOGI("ntp", "Initializing SNTP");
+    static char s_ntp_ip[40];
+    //if (nvs_read_str("jst", "ntpip", s_ntp_ip, &len) != ESP_OK) 
+    {
+        strlcpy(s_ntp_ip, NTPSVR, sizeof(s_ntp_ip));   // fallback-default
+        ESP_LOGW("ntp", "ntpip niet in NVS, default gebruikt");
+    }
+
+    esp_sntp_config_t config = {0};
+    config.start = true;                       // start SNTP service explicitly (after connecting)
+    config.server_from_dhcp = true;             // accept NTP offers from DHCP server, if any (need to enable *before* connecting)
+    config.renew_servers_after_new_IP = true;   // let esp-netif update configured SNTP server(s) after receiving DHCP lease
+    config.index_of_first_server = 1;           // updates from server num 1, leaving server 0 (from DHCP) intact
+    config.ip_event_to_renew = IP_EVENT_STA_GOT_IP;
+    //config.sync_cb = time_sync_notification_cb; // only if we need the notification function
+    config.num_of_servers = 1;                   ///< number of preconfigured NTP servers
+    config.servers[0] = s_ntp_ip;
+    config.sync_cb = sntp_event_cb;
+    /*esp_err_t e = */ esp_netif_sntp_init(&config);
+    //net_time_sync();
+}
+
+static void sntp_event_cb(struct timeval *tv)
+{
+    struct tm tm;
+    gmtime_r(&tv->tv_sec, &tm);
+    ESP_LOGI("ntp", "sync completed: %d-%d-%d %d:%d:%d",
+            tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+            tm.tm_hour, tm.tm_min, tm.tm_sec);
+}
+
+void net_deinit()
+{
+    esp_netif_sntp_deinit();
+    // TODO: Tear down wifi interface.
 }
 
 void net_wifi_on(void)
@@ -101,4 +143,47 @@ esp_err_t net_send_batch(const char *json)
     }
     ESP_LOGE(TAG, "POST faalde: err=%d status=%d", err, status);
     return ESP_FAIL;
+}
+
+static void print_servers(void)
+{
+    ESP_LOGI(TAG, "List of configured NTP servers:");
+
+    for (uint8_t i = 0; i < SNTP_MAX_SERVERS; ++i){
+        if (esp_sntp_getservername(i)){
+            ESP_LOGI(TAG, "server %d: %s", i, esp_sntp_getservername(i));
+        } else {
+            // we have either IPv4 or IPv6 address, let's print it
+            char buff[INET6_ADDRSTRLEN];
+            ip_addr_t const *ip = esp_sntp_getserver(i);
+            if (ipaddr_ntoa_r(ip, buff, INET6_ADDRSTRLEN) != NULL)
+                ESP_LOGI(TAG, "server %d: %s", i, buff);
+        }
+    }
+}
+
+void net_time_sync(void)
+{
+    time_t now = 0;
+    struct tm timeinfo = {0};
+    int retry = 0;
+    bool success = false;
+    const int retry_count = 15;
+    while (++retry < retry_count) 
+    {
+        esp_err_t e = esp_netif_sntp_sync_wait(2000 / portTICK_PERIOD_MS) == ESP_ERR_TIMEOUT;
+        if (e == ESP_ERR_TIMEOUT)
+        {
+            ESP_LOGI("ntp", "Waiting for system time to be set... (%d/%d)", retry, retry_count);  
+            continue;
+        }
+        else // e != ESP_ERR_TIMEOUT
+            success = true; 
+    }
+    if (!success)
+        ESP_LOGW("ntp", "Time sync failed.");
+    time(&now);
+    gmtime_r(&now, &timeinfo);
+    ESP_LOGI("ntp", "got time: %d-%d-%d %d:%d:%d (%lld)",timeinfo.tm_mday , timeinfo.tm_mon+1, timeinfo.tm_year+1900, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec, (long long) now);
+    print_servers();
 }

@@ -97,6 +97,7 @@ void app_main(void)
         //vTaskStepTick(pdMS_TO_TICKS(sleeptime));
     }
 
+    net_deinit();
     vbat_deinit();
 }
 
@@ -111,6 +112,8 @@ void send_task(void *arg)
         set_led(0, 0, 8);
         ESP_LOGI("send", "send task called, enabling wifi");
         net_wifi_on();
+
+        net_time_sync();
 
         char json[512];
         snprintf(json, sizeof(json), 

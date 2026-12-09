@@ -59,5 +59,6 @@ void configure_led(void)
     };
     ESP_ERROR_CHECK(led_strip_new_rmt_device(&strip_config, &rmt_config, &led_strip));
     /* Set all LED off to clear all pixels */
+    led_strip_set_pixel(led_strip, 0, 0, 0, 0);
     led_strip_clear(led_strip);
 }
