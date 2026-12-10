@@ -11,6 +11,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_sntp.h"
 #include "nvs_flash.h"
+#include "led.h"
 
 static const char *TAG = "net";
 static SemaphoreHandle_t s_connected;
@@ -51,10 +52,14 @@ void net_init(void)
     wifi_config_t w = { .sta = { .ssid = SSID, .password = WIFIPW } };
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &w);
-    esp_wifi_start();
-    // veldinstelling; minder piekstroom dan default modem-sleep
-    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    //esp_wifi_start();
+    //esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    net_wifi_on(); // Need NTP at startup - And LED on while wifi is active.
+    net_wifi_off();
+}
 
+void ntp_init(void)
+{
     // Get NTP time from the net.
     ESP_LOGI("ntp", "Initializing SNTP");
     static char s_ntp_ip[40];
@@ -65,7 +70,7 @@ void net_init(void)
     }
 
     esp_sntp_config_t config = {0};
-    config.start = true;                       // start SNTP service explicitly (after connecting)
+    config.start = true;                        // start SNTP service explicitly (after connecting)
     config.server_from_dhcp = true;             // accept NTP offers from DHCP server, if any (need to enable *before* connecting)
     config.renew_servers_after_new_IP = true;   // let esp-netif update configured SNTP server(s) after receiving DHCP lease
     config.index_of_first_server = 1;           // updates from server num 1, leaving server 0 (from DHCP) intact
@@ -75,7 +80,7 @@ void net_init(void)
     config.servers[0] = s_ntp_ip;
     config.sync_cb = sntp_event_cb;
     /*esp_err_t e = */ esp_netif_sntp_init(&config);
-    //net_time_sync();
+    net_time_sync();
 }
 
 static void sntp_event_cb(struct timeval *tv)
@@ -93,26 +98,33 @@ void net_deinit()
     // TODO: Tear down wifi interface.
 }
 
-void net_wifi_on(void)
+bool net_wifi_on(void)
 {
-    s_net_active = true;
+    set_led(0, 0, 8);
     esp_wifi_start();
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    if (xSemaphoreTake(s_connected, pdMS_TO_TICKS(15000)) != pdTRUE) {
+        ESP_LOGE(TAG, "geen IP gekregen");
+        esp_wifi_stop();
+        return false;
+    }
+    ntp_init();
+    s_net_active = true;
+    return true;
 }
 
 void net_wifi_off(void)
 {
     s_net_active = false;
+    esp_netif_sntp_deinit();
     esp_wifi_stop();              // verbinding weg, stroom terug naar slaapniveau
+    set_led( 0, 0, 0);
 }
 
 esp_err_t net_send_batch(const char *json)
 {
     // 1. wacht op IP (first-time connect duurt ~1-3 s)
-    if (xSemaphoreTake(s_connected, pdMS_TO_TICKS(15000)) != pdTRUE) {
-        ESP_LOGE(TAG, "geen IP gekregen");
-        return ESP_ERR_TIMEOUT;
-    }
+    // Nu gedaan door net_wifi_on()
 
     // 2. POST de batch
     esp_http_client_config_t c = {
@@ -169,6 +181,7 @@ void net_time_sync(void)
     int retry = 0;
     bool success = false;
     const int retry_count = 15;
+    //esp_netif_sntp_start();
     while (++retry < retry_count) 
     {
         esp_err_t e = esp_netif_sntp_sync_wait(2000 / portTICK_PERIOD_MS) == ESP_ERR_TIMEOUT;

@@ -63,8 +63,6 @@ class handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length', 0))
         data = self.rfile.read(n)
 
-        print(data)
-
         recs = json.loads(data).get('records', [])
         day = time.strftime('%Y-%m-%d')
         with open(f'data/jst_{day}.jsonl', 'a') as f:

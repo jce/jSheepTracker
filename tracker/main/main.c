@@ -60,7 +60,7 @@ void app_main(void)
         measure();
 
         count++;
-        if (count >= 10)
+        if (count >= 60)
         {
             count = 0;
             uint8_t msg = 1;
@@ -89,7 +89,7 @@ bool get_json_record(char *record, size_t reclen)
     bool rv = get_data(&d);
     if (!rv)
         return false;
-    snprintf(record, reclen, "{\"t\":%lld, \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"uselessdata\":\"asdfasfasfhashdfkahskdhfkashdkfhaklsdhfkahsdklfhalksjdhflkjahsdlkjfhlkajsdhflkjashdlkjfhaklsjdhflkjashdkjfalksjhdfkashdlkfjhaslkjdhflkajshdfkjahsdkjfhalskjdhflkasjhflkajshdflkjahsdlkfjhaslkdjfhalskjdhflaksjdhflkasjdhflkasjhflkasjhdflkasjhdflkasjhdflkajshdflkasjhdflkajshdflkasjhdf\"}",
+    snprintf(record, reclen, "{\"t\":%lld, \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"uselessdata\":\"bliep\"}",
              d.tv, 
              d.mag_x, d.mag_y, d.mag_z,
              d.acc_x, d.acc_y, d.acc_z,
@@ -106,11 +106,8 @@ void send_task(void *arg)
         ESP_LOGI("send", "waiting for event");
         if (xQueueReceive(s_send_q, &msg, portMAX_DELAY) != pdTRUE)
             continue;
-        set_led(0, 0, 8);
         ESP_LOGI("send", "send task called, enabling wifi");
         net_wifi_on();
-
-        net_time_sync();
 
         char json[1024];
         char record[512];
@@ -163,7 +160,7 @@ void send_task(void *arg)
             ESP_LOGI("send2", "POST %s", r == ESP_OK ? "ok" : "failed");           
         }
 
-        set_led( 0, 0, 0);
+        
         net_wifi_off();
     }
 }
