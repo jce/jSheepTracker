@@ -38,7 +38,7 @@ void measure(void)
     struct timeval tv;
     gettimeofday(&tv, NULL);
     d.tv = (uint64_t) tv.tv_sec * 1000000 + tv.tv_usec;
-    d.ubat = get_vbat_mv();
+    get_vbat_mv(&d);
     data_add(&d);
 }
 
@@ -89,12 +89,12 @@ bool get_json_record(char *record, size_t reclen, uint32_t num)
     bool rv = data_peek(&d, num);
     if (!rv)
         return false;
-    snprintf(record, reclen, "{\"t\":%" PRId64 ", \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"uselessdata\":\"bliep\"}",
+    snprintf(record, reclen, "{\"t\":%" PRId64 ", \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"adcbat\":%d}",
              d.tv, 
              d.mag_x, d.mag_y, d.mag_z,
              d.acc_x, d.acc_y, d.acc_z,
              d.rot_x, d.rot_y, d.rot_z,
-             d.ubat);
+             d.ubat, d.adc_bat);
     return true;
 }
 

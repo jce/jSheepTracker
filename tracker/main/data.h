@@ -12,7 +12,7 @@ typedef struct
     int16_t mag_x, mag_y, mag_z;
     int16_t acc_x, acc_y, acc_z;
     int16_t rot_x, rot_y, rot_z;
-    uint16_t ubat;    
+    uint16_t ubat, adc_bat;    
 } meas_data_s;
 
 bool data_add(const meas_data_s*);

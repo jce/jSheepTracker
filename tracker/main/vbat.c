@@ -10,6 +10,7 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "vbat.h"
 
+
 adc_oneshot_unit_handle_t adc1_handle;
 adc_cali_handle_t adc1_cali_chan3_handle = NULL;
 
@@ -48,7 +49,7 @@ void vbat_deinit()
     ESP_ERROR_CHECK(adc_cali_delete_scheme_curve_fitting(adc1_cali_chan3_handle));
 }
 
-uint32_t get_vbat_mv()
+void get_vbat_mv(meas_data_s *d)
 {
     int adc_raw;
     int voltage;
@@ -58,5 +59,6 @@ uint32_t get_vbat_mv()
     voltage = voltage * 1220 / 220;
     //ESP_LOGI("vbat", "ADC%d Channel[%d] Cali Voltage: %d mV", ADC_UNIT_1 + 1, ADC_CHANNEL_3, voltage );
 
-    return voltage;
+    d->ubat = voltage;
+    d->adc_bat = adc_raw;
 }

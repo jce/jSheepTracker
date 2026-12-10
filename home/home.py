@@ -3,7 +3,15 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, unquote
 import json, os, time
 
-def read_latest():
+LATE_S = 180
+CRIT_S = 300
+
+class JSTServer(HTTPServer):
+    def __init__(self, addr, handler, db):
+        super().__init__(addr, handler)
+        self.db = db
+
+def read_latest_fw():
     try:
         with open("fw/latest.json") as f:
             return json.load(f)
@@ -36,11 +44,28 @@ class handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
 
         if url.path == '/status':
-            self._send_json(200, {'ok':True, 'units': {} })
+            self.send_response(200)
+            self.send_header("Content-type", "text/html")
+            self.end_headers()
+            now = time.time()
+            rows = []
+            for uid, u in self.server.db["sheep"].items():
+                age = now - u["last_seen"]
+                color = "green" if age < LATE_S else ("orange" if age < CRIT_S else "red")
+                rows.append(
+                    f"<tr><td>{uid}</td>"
+                    f"<td style='color:{color}'>{int(age)}s geleden</td>"
+                    f"<td>{u['data'][-1]['vbat'] / 1000:.3f} V</td>"
+                    f"<td>{u.get('fw', '?')}</td></tr>"
+                )
+            html = ("<html><body><table border=1 cellpadding=6>"
+                    "<tr><th>schaap</th><th>laatste data</th><th>vbat</th><th>fw</th></tr>"
+                    + "".join(rows) + "</table></body></html>")
+            self.wfile.write(html.encode()) 
             return
 
         if url.path == '/fw/latest.json':
-            fw = read_latest()
+            fw = read_latest_fw()
             self._send_json(200, fw if fw else {'error':'no firmware'})
             return
 
@@ -61,30 +86,58 @@ class handler(BaseHTTPRequestHandler):
             return
 
         n = int(self.headers.get('Content-Length', 0))
-        data = self.rfile.read(n)
+        data = json.loads(self.rfile.read(n))
 
-        recs = json.loads(data).get('records', [])
-        day = time.strftime('%Y-%m-%d')
-        with open(f'data/jst_{day}.jsonl', 'a') as f:
-            for r in recs:
-                f.write(json.dumps(r) + '\n')
+        recs = data.get('records', [])
+        sheep = data.get('sheep', 'unknown')
 
-        fw = read_latest()
+        if not "sheep" in db:
+            db["sheep"] = {}
+        if not sheep in db["sheep"]:
+            db["sheep"][sheep] = {}
+            db["sheep"][sheep]["data"] = []
+        #for rec in recs:
+        #    db["sheep"][sheep]["data"].append(rec)
+        s = db["sheep"][sheep]
+        s["data"].extend(recs)
+        s["last_seen"] = time.time()
+
+        print(f'New records: {len(recs)}, Total records for {sheep}: {len(db["sheep"][sheep]["data"])}')        
+
+        #day = time.strftime('%Y-%m-%d')
+        #with open(f'data/jst_{day}.jsonl', 'a') as f:
+        #    for r in recs:
+        #        f.write(json.dumps(r) + '\n')
+
+        fw = read_latest_fw()
         resp = {'server_time':time.time()}
         if (fw) and 'version' in fw and 'file' in fw:
             resp['fw'] = fw['version']
             resp['fw_file'] = fw['file']
         self._send_json(200, resp)
-        print(data)
+        #print(data)
 
 if __name__ == '__main__':
-    server = HTTPServer(('', 8001), handler)
+    db = {}
+    try:
+        with open("db.json") as f:
+            db = json.load(f)
+    except FileNotFoundError:
+        pass
+
+    server = JSTServer(('', 8001), handler, db)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print('Shutting down...')
     finally:
         server.server_close()
+        
+        with open("db.json.tmp", "w") as f:
+            json.dump(db, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace("db.json.tmp", "db.json")
 
 
 

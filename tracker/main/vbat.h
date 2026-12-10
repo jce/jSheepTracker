@@ -2,9 +2,10 @@
 #define HAVE_VBAT_H
 
 #include <stdint.h>
+#include "data.h"
 
 void vbat_init();
 void vbat_deinit();
-uint32_t get_vbat_mv();
+void get_vbat_mv(meas_data_s *);
 
 #endif // HAVE_VBAT_H
