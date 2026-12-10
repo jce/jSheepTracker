@@ -4,6 +4,8 @@
 #include <sys/time.h>
 #include <stdint.h>
 
+#define DATA_LEN (2 * 60 * 60) // Data length is 2 hours
+
 typedef struct 
 {
     uint64_t tv;
@@ -13,11 +15,10 @@ typedef struct
     uint16_t ubat;    
 } meas_data_s;
 
-void add_data(const meas_data_s *);     // Deposits some measurement data.
-bool get_data(meas_data_s*);            // Liberates some measurement data. (read and erase from buffer). Returns true if data was available.
-size_t data_size();                     // Gets the data size in buffer.
-
-
+bool data_add(const meas_data_s*);
+bool data_peek(meas_data_s*,  uint32_t);
+bool data_pop_front(uint32_t);
+size_t data_size(void);
 
 
 

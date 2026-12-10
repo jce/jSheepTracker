@@ -9,53 +9,81 @@
 #include "esp_timer.h"
 #include "data.h"
 
-
-#define DATA_LEN (2 * 60 * 60) // Data length is 1 hours
 static meas_data_s data[DATA_LEN] = {0};
-int32_t data_write = 0, data_read = 0;
-static portMUX_TYPE buf_mux = portMUX_INITIALIZER_UNLOCKED;
+static int32_t data_write = 0, data_read = 0;
 
-void add_data(const meas_data_s *d)
+// Add data to the back of the buffer. 
+// Returns: Data fits in buffer.
+bool data_add(const meas_data_s *d)
 {
-    data[data_write] = *d;
-    data_write++;
-    if (data_write >= DATA_LEN)
-        data_write = 0;
-    // Increase the read pointer if applicable. This way the circular buffer contains always
-    // the most recent data.
-    if (data_write == data_read)
-    {
-        portENTER_CRITICAL(&buf_mux);
-        data_read++;
-        if (data_read >= DATA_LEN)
-            data_read = 0;
-        portEXIT_CRITICAL(&buf_mux);
-    }
+    uint32_t read = __atomic_load_n(&data_read, __ATOMIC_RELAXED);
+    uint32_t write = __atomic_load_n(&data_write, __ATOMIC_RELAXED);
+
+    uint32_t next = write + 1;
+    if (next >= DATA_LEN)
+        next = 0;
+
+    if (next == read)
+        return false;
+
+    data[write] = *d;
+    __atomic_store_n(&data_write, next, __ATOMIC_RELEASE);
+    return true;
 }
 
-bool get_data(meas_data_s *d)
+// Look at data in the buffer without removing.
+// Returns: Data exists in buffer.
+bool data_peek(meas_data_s *d,  uint32_t offset)
 {
-    // Liberates some measurement data. (read and erase from buffer).
-    // Returns true if data was available.
-    portENTER_CRITICAL(&buf_mux);
-    if (data_read == data_write)
-    {
-        portEXIT_CRITICAL(&buf_mux);
-        return false;
-    }
-    *d = data[data_read];
-    data_read++;
-    if (data_read >= DATA_LEN)
-        data_read = 0;
-    portEXIT_CRITICAL(&buf_mux);
+    uint32_t read  = __atomic_load_n(&data_read,  __ATOMIC_RELAXED);
+    uint32_t write = __atomic_load_n(&data_write, __ATOMIC_ACQUIRE);
+
+    if (read <= write)
+        if (read + offset >= write)
+            return false;
+    if (read > write)
+        if (read + offset >= write + DATA_LEN)
+            return false;
+
+    uint32_t data_nr = read + offset;
+    while (data_nr >= DATA_LEN)
+        data_nr -= DATA_LEN;
+    *d = data[data_nr];
+
     return true;
 }            
 
+// Removes datapoints from the front of the buffer.
+// Only performs as requested or none at all.
+// (If less data points are present in the buffer)
+// Returns success.
+bool data_pop_front(uint32_t num)
+{
+    uint32_t read  = __atomic_load_n(&data_read,  __ATOMIC_RELAXED);
+    uint32_t write = __atomic_load_n(&data_write, __ATOMIC_RELAXED);
+
+    if (read <= write)
+        if (read + num > write)
+            return false;
+    if (read > write)
+        if (read + num > write + DATA_LEN)
+            return false;
+
+    read += num;
+    while (read >= DATA_LEN)
+        read -= DATA_LEN;
+   __atomic_store_n(&data_read, read, __ATOMIC_RELEASE);
+
+    return true;
+}
+
 size_t data_size()
 {
-    if (data_read > data_write)
-        return DATA_LEN + data_write - data_read;
-    return data_write - data_read;
+    uint32_t write = __atomic_load_n(&data_write, __ATOMIC_ACQUIRE);
+    uint32_t read  = __atomic_load_n(&data_read,  __ATOMIC_RELAXED);
+    if (read > write)
+        return DATA_LEN + write - read;
+    return write - read;
 }                     
 
 

@@ -53,10 +53,10 @@ uint32_t get_vbat_mv()
     int adc_raw;
     int voltage;
     ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, ADC_CHANNEL_3, &adc_raw));
-    ESP_LOGI("vbat", "ADC%d Channel[%d] Raw Data: %d", ADC_UNIT_1 + 1, ADC_CHANNEL_3, adc_raw);
+    //ESP_LOGI("vbat", "ADC%d Channel[%d] Raw Data: %d", ADC_UNIT_1 + 1, ADC_CHANNEL_3, adc_raw);
     ESP_ERROR_CHECK(adc_cali_raw_to_voltage(adc1_cali_chan3_handle, adc_raw, &voltage));
     voltage = voltage * 1220 / 220;
-    ESP_LOGI("vbat", "ADC%d Channel[%d] Cali Voltage: %d mV", ADC_UNIT_1 + 1, ADC_CHANNEL_3, voltage );
+    //ESP_LOGI("vbat", "ADC%d Channel[%d] Cali Voltage: %d mV", ADC_UNIT_1 + 1, ADC_CHANNEL_3, voltage );
 
     return voltage;
 }

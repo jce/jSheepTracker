@@ -39,7 +39,7 @@ void measure(void)
     gettimeofday(&tv, NULL);
     d.tv = (uint64_t) tv.tv_sec * 1000000 + tv.tv_usec;
     d.ubat = get_vbat_mv();
-    add_data(&d);
+    data_add(&d);
 }
 
 void app_main(void)
@@ -48,7 +48,7 @@ void app_main(void)
     configure_led(); 
     vbat_init();
     s_send_q = xQueueCreate(4, sizeof(uint8_t));
-    xTaskCreate(send_task, "send", 4096, NULL, 4, NULL);
+    xTaskCreate(send_task, "send", 8192, NULL, 4, NULL);
     net_init();
 
     int count = 0;
@@ -83,13 +83,13 @@ void app_main(void)
     vbat_deinit();
 }
 
-bool get_json_record(char *record, size_t reclen)
+bool get_json_record(char *record, size_t reclen, uint32_t num)
 {
     meas_data_s d;
-    bool rv = get_data(&d);
+    bool rv = data_peek(&d, num);
     if (!rv)
         return false;
-    snprintf(record, reclen, "{\"t\":%lld, \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"uselessdata\":\"bliep\"}",
+    snprintf(record, reclen, "{\"t\":%" PRId64 ", \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"uselessdata\":\"bliep\"}",
              d.tv, 
              d.mag_x, d.mag_y, d.mag_z,
              d.acc_x, d.acc_y, d.acc_z,
@@ -107,60 +107,33 @@ void send_task(void *arg)
         if (xQueueReceive(s_send_q, &msg, portMAX_DELAY) != pdTRUE)
             continue;
         ESP_LOGI("send", "send task called, enabling wifi");
-        net_wifi_on();
-
-        char json[1024];
-        char record[512];
-        bool have_head = false;
+        if (!net_wifi_on())
+            continue;
         bool have_one = false;
-        size_t len = 0;
-        while (get_json_record(record, sizeof(record)))
+        size_t num = 0, len = 0;    // Num is num of records in json, len is num of chars in json.
+        char json[4096];
+        char record[512];
+        while(data_size() > 0)
         {
-            if (len + strlen(record) > sizeof(json) - 3)
+            len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"records\":[", SHEEPID);
+            while (get_json_record(record, sizeof(record), num) && strlen(record) + len + 3 <= sizeof(json))
             {
-                // json is full (this new record wont fit), send it.
-                snprintf(json+len, sizeof(json)-len, "]}");
-                esp_err_t r = ESP_FAIL;
-                //for (int i = 0; i < 3 && r != ESP_OK; i++) 
-                //{    
-                    r = net_send_batch(json);    
-                //    if (r != ESP_OK) 
-                //        vTaskDelay(pdMS_TO_TICKS(1000 << i));  // 1s, 2s, 4s
-                //}
-                ESP_LOGI("send1", "POST %s", r == ESP_OK ? "ok" : "failed");
-                have_head = false;
-                have_one = false;
-                len = 0;
+                if (have_one)
+                    len += snprintf(json+len, sizeof(json)-len, ",");
+                have_one = true;
+                len += snprintf(json+len, sizeof(json) - len, "%s", record);
+                num++;
             }
-
-            if (!have_head)
-            {
-                have_head = true;
-                len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"records\":[", SHEEPID);
-            }
-
-            if (have_one)
-            {
-                len += snprintf(json+len, sizeof(json)-len, ",");
-            }
-            
-            len += snprintf(json+len, sizeof(json)-len, "%s", record);
-            have_one = true;
-        }
-        if (len)
-        {
-            snprintf(json+len, sizeof(json)-len, "]}");
-            esp_err_t r = ESP_FAIL;
-            //for (int i = 0; i < 3 && r != ESP_OK; i++) 
-            //{    
-                r = net_send_batch(json);    
-            //    if (r != ESP_OK) 
-            //        vTaskDelay(pdMS_TO_TICKS(1000 << i));  // 1s, 2s, 4s
-            //}
-            ESP_LOGI("send2", "POST %s", r == ESP_OK ? "ok" : "failed");           
-        }
-
-        
+            len += snprintf(json+len, sizeof(json) - len, "]}");
+            esp_err_t r = net_send_batch(json);
+            ESP_LOGI("send", "POST %s", r == ESP_OK ? "ok" : "failed");
+            if (r != ESP_OK)
+                break;
+            data_pop_front(num);  // Erasing one record erases record[0]
+            num = 0;
+            len = 0;
+            have_one = false;
+        }      
         net_wifi_off();
     }
 }
