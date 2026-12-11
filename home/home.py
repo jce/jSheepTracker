@@ -86,7 +86,9 @@ class handler(BaseHTTPRequestHandler):
             return
 
         n = int(self.headers.get('Content-Length', 0))
-        data = json.loads(self.rfile.read(n))
+        body = self.rfile.read(n) 
+        data = json.loads(body)
+
 
         recs = data.get('records', [])
         sheep = data.get('sheep', 'unknown')

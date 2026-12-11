@@ -19,6 +19,7 @@
 #include "data.h"
 #include <inttypes.h>
 #include "secret.h"
+#include "i2c.h"
 
 #define DEBUG
 
@@ -39,6 +40,7 @@ void measure(void)
     gettimeofday(&tv, NULL);
     d.tv = (uint64_t) tv.tv_sec * 1000000 + tv.tv_usec;
     get_vbat_mv(&d);
+    i2c_read(&d);
     data_add(&d);
 }
 
@@ -47,6 +49,7 @@ void app_main(void)
     nvs_flash_init();
     configure_led(); 
     vbat_init();
+    i2c_init();
     s_send_q = xQueueCreate(4, sizeof(uint8_t));
     xTaskCreate(send_task, "send", 8192, NULL, 4, NULL);
     net_init();
@@ -89,12 +92,13 @@ bool get_json_record(char *record, size_t reclen, uint32_t num)
     bool rv = data_peek(&d, num);
     if (!rv)
         return false;
-    snprintf(record, reclen, "{\"t\":%" PRId64 ", \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"adcbat\":%d}",
+    snprintf(record, reclen, "{\"t\":%" PRId64 ", \"magx\":%d, \"magy\":%d, \"magz\":%d, \"accx\":%d, \"accy\":%d, \"accz\":%d, \"rotx\":%d, \"roty\":%d, \"rotz\":%d, \"vbat\":%d, \"adcbat\":%d, \"temp\":%d}",
              d.tv, 
              d.mag_x, d.mag_y, d.mag_z,
              d.acc_x, d.acc_y, d.acc_z,
              d.rot_x, d.rot_y, d.rot_z,
-             d.ubat, d.adc_bat);
+             d.ubat, d.adc_bat,
+             d.temp);
     return true;
 }
 
@@ -116,7 +120,7 @@ void send_task(void *arg)
         while(data_size() > 0)
         {
             len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"records\":[", SHEEPID);
-            while (get_json_record(record, sizeof(record), num) && strlen(record) + len + 3 <= sizeof(json))
+            while (get_json_record(record, sizeof(record), num) && strlen(record) + len + 4 <= sizeof(json))
             {
                 if (have_one)
                     len += snprintf(json+len, sizeof(json)-len, ",");
