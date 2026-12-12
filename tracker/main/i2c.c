@@ -3,8 +3,8 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 
-#define SDA 6   // ← LP-I2C-pinnen!
-#define SCL 7
+#define SDA 6   // LP-I2C-pins!
+#define SCL 7   //
 
 #define ADDR_LSM6DSOX       0x6A
 #define ADDR_LIS3MDL        0x1C
@@ -16,6 +16,24 @@ i2c_master_dev_handle_t     mag;   // LIS3MDL  @ 0x1C
 #define MAG_WHO_AM_I_R      0x0F
 #define MAG_WHO_AM_I_VAL    0x3D 
 #define I2C_MASTER_TIMEOUT_MS   100
+
+#define IMU_FIFO_CTRL1      0x07
+#define IMU_FIFO_CTRL2      0x08
+#define IMU_FIFO_CTRL3      0x09
+#define IMU_FIFO_CTRL4      0x0A
+#define IMU_CTRL1_XL        0x10
+#define IMU_CTRL2_G         0x11
+#define IMU_CTRL3_C         0x12
+#define IMU_CTRL4_C         0x13
+#define IMU_CTRL5_C         0x14
+#define IMU_CTRL6_C         0x15
+#define IMU_CTRL7_G         0x16
+#define IMU_CTRL8_XL        0x17
+#define IMU_CTRL9_XL        0x18
+#define IMU_CTRL10_C        0x19
+#define IMU_FIFO_STATUS1    0x3A
+#define IMU_FIFO_STATUS2    0x3B
+#define IMU_FIFO_DATA_OUT_TAG   0x78
 
 #define MAG_CTRL_REG1       0x20
 #define MAG_CTRL_REG2       0x21
@@ -31,6 +49,24 @@ i2c_master_dev_handle_t     mag;   // LIS3MDL  @ 0x1C
 #define MAG_OUT_Z_H         0x2D
 #define MAG_OUT_TEMP_L      0x2E
 #define MAG_OUT_TEMP_H      0x2F
+
+// Read write macro with error capture and return.
+#define I2C_RW(DEV, REQ, REQS, RESP, RESPS)                                  \
+do {                                                                        \
+    esp_err_t rv = ESP_FAIL;                                                \
+    for (int _i = 0; _i <= 3; _i++) {   /* 1 poging + 3 retries */           \
+        rv = i2c_master_transmit_receive(DEV, REQ, REQS, RESP, RESPS,      \
+                I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);                 \
+        if (rv == ESP_OK) break;                                            \
+        /*vTaskDelay(pdMS_TO_TICKS(1)); */ /* "even niet": de chip zn ademteug */ \
+    }                                                                       \
+    if (rv != ESP_OK) {                                                     \
+        ESP_LOGE("i2c", " %s communication failed after 3 retries (%s), "    \
+                 "reading %d bytes from 0x%02X",                             \
+                 #DEV, esp_err_to_name(rv), (int)(RESPS), (REQ)[0]);        \
+        return;                                                             \
+    }                                                                       \
+} while (0)
 
 void i2c_init()
 {
@@ -86,24 +122,52 @@ void i2c_init()
     }
     ESP_LOGI("i2c", "I2C init succesful.");
 
-    // Configuring the MAG sensor
-    uint8_t msg[2];
-    msg[0] = MAG_CTRL_REG1;
-    msg[1] = 0b11100100;   // TEMP_EN, ultrahigh-performance mode, 1.25Hz conversion rate.
-    i2c_master_transmit(mag, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    msg[0] = MAG_CTRL_REG2;
-    msg[1] = 0b00000000;    // Full scale is +/- 4 Gauss, most sensitive scale,
-    i2c_master_transmit(mag, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    msg[0] = MAG_CTRL_REG4;
-    msg[1] = 0b00001100;    // ultrahigh-performance mode for axis Z as well.
-    i2c_master_transmit(mag, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    msg[0] = MAG_CTRL_REG5;
-    msg[1] = 0b01000000;    // Block data update when reading.
-    i2c_master_transmit(mag, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    msg[0] = MAG_CTRL_REG3;
-    msg[1] = 0b00000000;    // Continuous conversion mode. Starts conversions.
-    i2c_master_transmit(mag, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    // Should delay a second untill reading out the sensor value.
+#define CONF_IMU(X,Y) \
+    { \
+        uint8_t msg[2]; \
+        msg[0] = X; \
+        msg[1] = Y; \
+        esp_err_t rv = i2c_master_transmit(imu, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS); \
+        if (rv != ESP_OK) \
+        { \
+            ESP_LOGE("i2c", "ADDR_LSM6DSOX writing reg 0x%02X.", msg[0]); \
+            return; \
+        } \
+    }
+
+    CONF_IMU(IMU_CTRL3_C,       0b01000100); // BDU, Auto increment registers on read.   
+    CONF_IMU(IMU_FIFO_CTRL1,    0b00000000);
+    CONF_IMU(IMU_FIFO_CTRL2,    0b00000000);
+    CONF_IMU(IMU_FIFO_CTRL4,    0b00010110); // Temperature FIFO rate 1.6 Hz, FIFO in continuous mode.
+    CONF_IMU(IMU_CTRL4_C,       0b00000000);
+    CONF_IMU(IMU_CTRL5_C,       0b00000000);
+    CONF_IMU(IMU_CTRL6_C,       0b00000000); // High performance operating mode for accelerometer. Gyro LPF1 = 8.3 Hz.
+    CONF_IMU(IMU_CTRL7_G,       0b01000000); // Gyro HPF active. 0.016 Hz
+    CONF_IMU(IMU_CTRL8_XL,      0b00000000); // None of the fancy filtering functions.
+    CONF_IMU(IMU_CTRL9_XL,      0b00000010); // None of the DEN things, disable MIPI I3C. Note that it is not clear that I2C keeps working...
+    CONF_IMU(IMU_CTRL10_C,      0b00000000); // No timestamps
+    CONF_IMU(IMU_CTRL1_XL,      0b00100000); // Accelerometer ODR 26 Hz, +/- 2G.
+    CONF_IMU(IMU_CTRL2_G,       0b00100000); // Gyro ODR 26 Hz. Full scale = 250 degrees per second.
+    CONF_IMU(IMU_FIFO_CTRL3,    0b00100010); // Both the acc and gyro have 26Hz sampling rate.
+
+#define CONF_MAG(X,Y) \
+    { \
+        uint8_t msg[2]; \
+        msg[0] = X; \
+        msg[1] = Y; \
+        esp_err_t rv = i2c_master_transmit(mag, msg, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS); \
+        if (rv != ESP_OK) \
+        { \
+            ESP_LOGE("i2c", "LIS3MDL writing reg 0x%02X.", msg[0]); \
+            return; \
+        } \
+    }
+
+    CONF_MAG(MAG_CTRL_REG1,     0b11100100); // TEMP_EN, ultrahigh-performance mode, 1.25Hz conversion rate.
+    CONF_MAG(MAG_CTRL_REG2,     0b00000000); // Full scale is +/- 4 Gauss, most sensitive scale,
+    CONF_MAG(MAG_CTRL_REG4,     0b00001100); // ultrahigh-performance mode for axis Z as well.
+    CONF_MAG(MAG_CTRL_REG5,     0b01000000); // Block data update when reading.
+    CONF_MAG(MAG_CTRL_REG3,     0b00000000); // Continuous conversion mode. Starts conversions.
 }
 
 void i2c_deinit(void)
@@ -115,14 +179,56 @@ void i2c_deinit(void)
 
 void i2c_read(meas_data_s *d)
 {
-    uint8_t req[1], resp[6];
-    req[0] = MAG_OUT_X_L | 0x80;    // 0x80 for auto increment!
-    esp_err_t rv = i2c_master_transmit_receive(mag, req, 1, resp, 6, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    if (rv != ESP_OK)
+    uint8_t req[1], resp[7];
+    // Reading the IMU
+    req[0] = IMU_FIFO_STATUS1;
+    I2C_RW(imu, req, 1, resp, 2);  
+    uint16_t fifo_len = (uint16_t) resp[0] | ((uint16_t) (resp[1] & 0x03)) << 8;
+    //ESP_LOGI("imu", "fifo len: %u", fifo_len);
+    int32_t sum[7] = {0}, cnt[3] = {0}; // gyro 123, accel 123, temp
+    req[0] = IMU_FIFO_DATA_OUT_TAG;
+    while (fifo_len)
     {
-        ESP_LOGE("i2c", "LIS3MDL communication failed.");
-        return;
+        I2C_RW(imu, req, 1, resp, 7);
+       switch((resp[0] & 0xF8) >> 3)
+        {
+            case 0x01:  // Gyroscope NC
+                sum[0] += (int16_t)((uint16_t)resp[1] | ((uint16_t)resp[2] << 8));
+                sum[1] += (int16_t)((uint16_t)resp[3] | ((uint16_t)resp[4] << 8));
+                sum[2] += (int16_t)((uint16_t)resp[5] | ((uint16_t)resp[6] << 8));
+                cnt[0] ++;
+                //ESP_LOGI("imu", "got gyroscope record");
+                break;
+            case 0x02:  // Accelerometer NC
+                sum[3] += (int16_t)((uint16_t)resp[1] | ((uint16_t)resp[2] << 8));
+                sum[4] += (int16_t)((uint16_t)resp[3] | ((uint16_t)resp[4] << 8));
+                sum[5] += (int16_t)((uint16_t)resp[5] | ((uint16_t)resp[6] << 8));
+                cnt[1] ++;
+                //ESP_LOGI("imu", "got accelerometer record");
+                break;
+            case 0x03:  // Temperature
+                sum[6] += (int16_t)((uint16_t)resp[1] | ((uint16_t)resp[2] << 8));
+                cnt[2] ++;            
+                //ESP_LOGI("imu", "got temperature record");
+                break;
+            default:
+                ESP_LOGE("imu", "got unknown record");
+                break;
+        }
+        fifo_len--;
     }
+    d->rot_x = sum[0] / cnt[0];
+    d->rot_y = sum[1] / cnt[0];
+    d->rot_z = sum[2] / cnt[0];
+    d->acc_x = sum[3] / cnt[1];
+    d->acc_y = sum[4] / cnt[1];
+    d->acc_z = sum[5] / cnt[1];
+    // Temperature? We have it from MAG as well. With same peculearities...
+//*/
+
+    // Reading the MAG
+    req[0] = MAG_OUT_X_L | 0x80;    // 0x80 for auto increment!
+    I2C_RW(mag, req, 1, resp, 6);
     d->mag_x = (int16_t)((uint16_t)resp[0] | ((uint16_t)resp[1] << 8));
     d->mag_y = (int16_t)((uint16_t)resp[2] | ((uint16_t)resp[3] << 8));
     d->mag_z = (int16_t)((uint16_t)resp[4] | ((uint16_t)resp[5] << 8));
@@ -130,12 +236,7 @@ void i2c_read(meas_data_s *d)
     // Somehow just reading 8 chars does not work, i get an mag_x value at the temperature's
     // expected location. Workaround: New read for just temperature.
     req[0] = MAG_OUT_TEMP_L | 0x80;    // 0x80 for auto increment!
-    rv = i2c_master_transmit_receive(mag, req, 1, resp, 2, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    if (rv != ESP_OK)
-    {
-        ESP_LOGE("i2c", "LIS3MDL communication failed.");
-        return;
-    }   
+    I2C_RW(mag, req, 1, resp, 2);
     d->temp = (int16_t)((uint16_t)resp[0] | ((uint16_t)resp[1] << 8));
 }
 
