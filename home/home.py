@@ -19,6 +19,14 @@ def read_latest_fw():
         return None
 
 class handler(BaseHTTPRequestHandler):
+    timeout = 10
+
+#    def handle_one_request(self):
+#        try:
+#            super().handle_one_request()
+#        except TimeoutError:
+#            self.close_connection = True
+
     def _send_json(self, code, obj):
         body = json.dumps(obj).encode()
         self.send_response(code)
