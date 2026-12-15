@@ -1,0 +1,10 @@
+
+Open the idf.py venv...
+source ~/.espressif/v6.1.1/esp-idf/export.sh
+
+Generating the binary nvs image(s):
+python $IDF_PATH/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py generate Dev.ini Dev.bin 0x4000
+
+Burning to a ESP32-C6:
+parttool.py write_partition --partition-name=nvs --input=Dev.bin
+

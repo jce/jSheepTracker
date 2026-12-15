@@ -7,11 +7,11 @@
 #include "esp_event.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
-#include "secret.h"
 #include "esp_netif_sntp.h"
 #include "esp_sntp.h"
 #include "nvs_flash.h"
 #include "led.h"
+#include "config.h"
 
 static const char *TAG = "net";
 static SemaphoreHandle_t s_connected;
@@ -49,8 +49,10 @@ void net_init(void)
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event_handler, NULL);
 
-    wifi_config_t w = { .sta = { .ssid = SSID, .password = WIFIPW } };
-    esp_wifi_set_mode(WIFI_MODE_STA);
+    wifi_config_t w = {0};
+    memcpy(w.sta.ssid, cfg_current()->ssid, strnlen(cfg_current()->ssid, sizeof(w.sta.ssid)));
+    memcpy(w.sta.password, cfg_current()->pass, strnlen(cfg_current()->pass, sizeof(w.sta.password)));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     esp_wifi_set_config(WIFI_IF_STA, &w);
     //esp_wifi_start();
     //esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
@@ -65,7 +67,7 @@ void ntp_init(void)
     static char s_ntp_ip[40];
     //if (nvs_read_str("jst", "ntpip", s_ntp_ip, &len) != ESP_OK) 
     {
-        strlcpy(s_ntp_ip, NTPSVR, sizeof(s_ntp_ip));   // fallback-default
+        strlcpy(s_ntp_ip, cfg_current()->ntp, sizeof(s_ntp_ip));   // fallback-default
         ESP_LOGW("ntp", "ntpip niet in NVS, default gebruikt");
     }
 
@@ -128,8 +130,8 @@ esp_err_t net_send_batch(const char *json)
 
     // 2. POST de batch
     esp_http_client_config_t c = {
-        .host = SVRIP,
-        .port = SVRPORT,
+        .host = cfg_current()->url,
+        .port = cfg_current()->port,
         .path = "/ingest",
         .timeout_ms = 10000,
     };

@@ -98,11 +98,10 @@ class handler(BaseHTTPRequestHandler):
         if not sheep in db["sheep"]:
             db["sheep"][sheep] = {}
             db["sheep"][sheep]["data"] = []
-        #for rec in recs:
-        #    db["sheep"][sheep]["data"].append(rec)
         s = db["sheep"][sheep]
         s["data"].extend(recs)
         s["last_seen"] = time.time()
+        s["fw"] = data.get('fw', '?')
 
         print(f'New records: {len(recs)}, Total records for {sheep}: {len(db["sheep"][sheep]["data"])}')        
 

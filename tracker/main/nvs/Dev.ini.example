@@ -1,0 +1,8 @@
+key,type,encoding,value
+cfg,namespace,,
+wifi_ssid,str,string,your_wifi_ssid_here
+wifi_pass,str,string,your_wifi_password_here
+server_url,str,string,your_home_server_ip_here for example 10.0.2.10
+server_port,data,u16,your_home_server_port_here for example 8001
+dev_name,str,string,your_device_name_here
+server_ntp,data,string,your_ntp_server_ip_here for example 10.0.2.10

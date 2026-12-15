@@ -18,8 +18,9 @@
 #include "nvs_flash.h"
 #include "data.h"
 #include <inttypes.h>
-#include "secret.h"
 #include "i2c.h"
+#include "config.h"
+#include "esp_app_desc.h"
 
 #define DEBUG
 
@@ -47,6 +48,7 @@ void measure(void)
 void app_main(void)
 {
     nvs_flash_init();
+    cfg_load();
     configure_led(); 
     vbat_init();
     i2c_init();
@@ -119,7 +121,8 @@ void send_task(void *arg)
         char record[512];
         while(data_size() > 0)
         {
-            len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"records\":[", SHEEPID);
+            const esp_app_desc_t *app = esp_app_get_description();
+            len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"fw\":\"%s\",\"records\":[", cfg_current()->name, app->version);
             while (get_json_record(record, sizeof(record), num) && strlen(record) + len + 4 <= sizeof(json))
             {
                 if (have_one)
