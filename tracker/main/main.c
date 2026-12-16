@@ -24,6 +24,7 @@
 #include "ota.h"
 #include "esp_ota_ops.h"
 
+#define LOW_BATTERY_MV 3050
 //#define DEBUG
 
 //static EventGroupHandle_t sync_ev;
@@ -44,6 +45,11 @@ void measure(void)
     get_vbat_mv(&d);
     i2c_read(&d);
     data_add(&d);
+    if (d.ubat <= LOW_BATTERY_MV)
+    {
+        ESP_LOGE("main", "Battery low, shutting down.");
+        esp_deep_sleep_start();
+    }
 }
 
 void app_main(void)
