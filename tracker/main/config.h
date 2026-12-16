@@ -15,6 +15,7 @@ typedef struct {
     char name[CFG_MAX_NAME + 1];
     char ntp [CFG_MAX_NTP  + 1];
     uint16_t port;
+    uint8_t enable_ota;
 } cfg_t;
 
 /* Laadt uit NVS namespace "cfg"; ontbrekende keys -> fabrieks-defaults. */

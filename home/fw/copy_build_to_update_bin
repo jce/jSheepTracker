@@ -1,0 +1,4 @@
+TAG=$(git describe --always --dirty)
+cp ../../tracker/build/tracker.bin $TAG.bin
+rm update.bin
+ln -s $TAG.bin update.bin

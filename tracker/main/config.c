@@ -58,6 +58,19 @@ bool cfg_load(void)
         else
             ESP_LOGW(TAG, "'%s' niet in NVS -> leeg", s_map[i].key);
     }
+
+    g_cfg.enable_ota = 1;
+    uint8_t e_ota = 1;
+    if (nvs_get_u8(h, "enable_ota", &e_ota) == ESP_OK)
+    {
+        g_cfg.enable_ota = e_ota;
+        ESP_LOGI(TAG, "enable_ota = %u", (unsigned)g_cfg.enable_ota);
+    }
+    else 
+    {
+        ESP_LOGW(TAG, "'enable_ota' niet in NVS -> default (%u) wordt gebruikt", g_cfg.enable_ota);
+    }
+
     nvs_close(h);
     return g_cfg.ssid[0] != '\0';   /* zonder ssid is de config feitelijk nutteloos */
 }
