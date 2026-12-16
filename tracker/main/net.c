@@ -13,6 +13,7 @@
 #include "led.h"
 #include "config.h"
 #include "string.h"
+#include "esp_app_desc.h"
 
 static const char *TAG = "net";
 static SemaphoreHandle_t s_connected;
@@ -175,9 +176,10 @@ esp_err_t net_send_batch(const char *json, char *newfw, size_t newfwlen)
             if (len > 0)
             {
                 resp[len] = 0;
-                ESP_LOGI(TAG, "Reply: %s", resp);
+                //ESP_LOGI(TAG, "Reply: %s", resp);
                 json_field(resp, "fw", newfw, newfwlen);
-                ESP_LOGI(TAG, "latest firmware is %s", newfw);
+                const esp_app_desc_t *app = esp_app_get_description();
+                ESP_LOGI(TAG, "latest firmware is %s , mine is %s", newfw, app->version);
             }
         }
 

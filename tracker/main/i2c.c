@@ -50,6 +50,9 @@ i2c_master_dev_handle_t     mag;   // LIS3MDL  @ 0x1C
 #define MAG_OUT_TEMP_L      0x2E
 #define MAG_OUT_TEMP_H      0x2F
 
+void i2c_init_devices(void);
+static bool is_init = false;
+
 // Read write macro with error capture and return.
 #define I2C_RW(DEV, REQ, REQS, RESP, RESPS)                                  \
 do {                                                                        \
@@ -68,7 +71,7 @@ do {                                                                        \
     }                                                                       \
 } while (0)
 
-void i2c_init()
+void i2c_init_peripherals()
 {
     i2c_master_bus_config_t bc = {
         .i2c_port = I2C_NUM_0,
@@ -85,7 +88,10 @@ void i2c_init()
         .scl_speed_hz = 400000,
     };
     if (rv != ESP_OK)
+    {
+        ESP_LOGE("i2c", "Bus peripheral configuration failed.");
         return;
+    }
     esp_err_t rimu = i2c_master_bus_add_device(bus, &dc, &imu);
     dc.device_address = ADDR_LIS3MDL;
     esp_err_t rmag = i2c_master_bus_add_device(bus, &dc, &mag);
@@ -94,9 +100,15 @@ void i2c_init()
         ESP_LOGE("i2c", "One or two node configurations failed.");
         return;
     }
+    ESP_LOGI("i2c", "Init hardware peripherals successful.");
+    i2c_init_devices();
+}
+
+void i2c_init_devices()
+{
     uint8_t val = 0;
     uint8_t reg = IMU_WHO_AM_I_R;
-    rv = i2c_master_transmit_receive(imu, &reg, 1, &val, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
+    esp_err_t rv = i2c_master_transmit_receive(imu, &reg, 1, &val, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
     if (rv != ESP_OK)
     {
         ESP_LOGE("i2c", "LSM6DSOX communication failed.");
@@ -120,7 +132,6 @@ void i2c_init()
         ESP_LOGE("i2c", "LIS3MDL WHO_AM_I mismatch.");
         return;
     }
-    ESP_LOGI("i2c", "I2C init succesful.");
 
 #define CONF_IMU(X,Y) \
     { \
@@ -168,6 +179,9 @@ void i2c_init()
     CONF_MAG(MAG_CTRL_REG4,     0b00001100); // ultrahigh-performance mode for axis Z as well.
     CONF_MAG(MAG_CTRL_REG5,     0b01000000); // Block data update when reading.
     CONF_MAG(MAG_CTRL_REG3,     0b00000000); // Continuous conversion mode. Starts conversions.
+
+    ESP_LOGI("i2c", "Init devices succesful");
+    is_init = true;
 }
 
 void i2c_deinit(void)
@@ -175,10 +189,17 @@ void i2c_deinit(void)
     i2c_master_bus_rm_device(imu);
     i2c_master_bus_rm_device(mag);
     i2c_del_master_bus(bus);
+    is_init = false;
 }
 
 void i2c_read(meas_data_s *d)
 {
+    if (! is_init)
+        i2c_init_devices();
+    if (! is_init)
+        return;
+
+    is_init = false;    // Dont worry, just makes it false if any failure path is taken. The happy path turns it true again.
     uint8_t req[1], resp[7];
     // Reading the IMU
     req[0] = IMU_FIFO_STATUS1;
@@ -238,6 +259,7 @@ void i2c_read(meas_data_s *d)
     req[0] = MAG_OUT_TEMP_L | 0x80;    // 0x80 for auto increment!
     I2C_RW(mag, req, 1, resp, 2);
     d->temp = (int16_t)((uint16_t)resp[0] | ((uint16_t)resp[1] << 8));
+    is_init = true;
 }
 
 

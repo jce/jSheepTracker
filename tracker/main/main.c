@@ -24,7 +24,7 @@
 #include "ota.h"
 #include "esp_ota_ops.h"
 
-#define DEBUG
+//#define DEBUG
 
 //static EventGroupHandle_t sync_ev;
 //static TaskHandle_t h_transfer;
@@ -32,6 +32,7 @@
 //#define EVT_TX_DONE     (1 << 1)
 //#define EVT_SLEEP_OK    (EVT_MEAS_DONE | EVT_TX_DONE)
 static QueueHandle_t s_send_q;
+static _Atomic bool post_task_active = false;
 void send_task(void*);
 
 void measure(void)
@@ -52,7 +53,7 @@ void app_main(void)
     ota_register_event_callbacks();
     configure_led(); 
     vbat_init();
-    i2c_init();
+    i2c_init_peripherals();
     s_send_q = xQueueCreate(4, sizeof(uint8_t));
     xTaskCreate(send_task, "send", 8192, NULL, 4, NULL);
     net_init();
@@ -70,6 +71,7 @@ void app_main(void)
         {
             count = 0;
             uint8_t msg = 1;
+            post_task_active = true;
             ESP_LOGI("main", "sending event to send_task thread");
             xQueueSend(s_send_q, &msg, 0);
         }
@@ -77,12 +79,17 @@ void app_main(void)
 #ifdef DEBUG
         vTaskDelay((1000-10) / portTICK_PERIOD_MS);
 #else
-        int sleeptime = 990ULL * 1000;
-        esp_sleep_enable_timer_wakeup(sleeptime);  /* µs! */
-        /*esp_err_t err =*/ esp_light_sleep_start();
-        //ESP_LOGI("main", "wake: t=%lld, err=%d, cause=%d", esp_timer_get_time(), err, esp_sleep_get_wakeup_cause());
+        if (post_task_active)
+            vTaskDelay((1000-10) / portTICK_PERIOD_MS);
+        else
+        {
+            int sleeptime = 990ULL * 1000;
+            esp_sleep_enable_timer_wakeup(sleeptime);  /* µs! */
+            esp_err_t err = esp_light_sleep_start();
+            //vTaskStepTick(pdMS_TO_TICKS(sleeptime));
+            ESP_LOGI("main", "wake: t=%lld, err=%d, cause=%d", esp_timer_get_time(), err, esp_sleep_get_wakeup_cause());
+        }
 #endif
-        //vTaskStepTick(pdMS_TO_TICKS(sleeptime));
     }
 
     net_deinit();
@@ -157,6 +164,7 @@ void send_task(void *arg)
         ota_update(newfw);
 
         net_wifi_off();
+        post_task_active = false;
     }
 }
 

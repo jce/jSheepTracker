@@ -67,7 +67,11 @@ void ota_update(const char* newfw)
         ESP_LOGI(TAG, "current firmware (%s) is up to date.", app->version);
         return;
     }
-    if (! cfg()->enable_ota) return;
+    if (! cfg()->enable_ota)
+    {
+        ESP_LOGW(TAG, "OTA firmware updates are disabled. Not applying update.");
+        return;
+    }
 
     char url[CFG_MAX_URL+32];
     snprintf(url, sizeof(url), "http://%s:%u/fw/update.bin", cfg()->url, cfg()->port);
