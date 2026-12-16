@@ -23,7 +23,7 @@ static cfg_map_t s_map[] = {
 };
 #define MAP_N (sizeof(s_map) / sizeof(s_map[0]))
 
-const cfg_t *cfg_current(void) { return &g_cfg; }
+const cfg_t *cfg(void) { return &g_cfg; }
 
 bool cfg_load(void)
 {

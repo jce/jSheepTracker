@@ -2,6 +2,7 @@
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, unquote
 import json, os, time
+import esp_app_desc
 
 LATE_S = 180
 CRIT_S = 300
@@ -13,13 +14,17 @@ class JSTServer(HTTPServer):
 
 def read_latest_fw():
     try:
-        with open("fw/latest.json") as f:
-            return json.load(f)
+        fw = esp_app_desc.fw_version_from_image("fw/update.bin")
+        fw["file"] = "fw/update.bin"
+        #print(fw)
+        return fw
+        #with open("fw/latest.json") as f:
+        #    return json.load(f)
     except (OSError, ValueError):
         return None
 
 class handler(BaseHTTPRequestHandler):
-    timeout = 10
+    timeout = 30
 
 #    def handle_one_request(self):
 #        try:

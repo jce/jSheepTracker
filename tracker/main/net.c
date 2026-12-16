@@ -12,6 +12,7 @@
 #include "nvs_flash.h"
 #include "led.h"
 #include "config.h"
+#include "string.h"
 
 static const char *TAG = "net";
 static SemaphoreHandle_t s_connected;
@@ -44,14 +45,14 @@ void net_init(void)
     esp_event_loop_create_default();
     esp_netif_create_default_wifi_sta();
 
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    esp_wifi_init(&cfg);
+    wifi_init_config_t wic = WIFI_INIT_CONFIG_DEFAULT();
+    esp_wifi_init(&wic);
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event_handler, NULL);
 
     wifi_config_t w = {0};
-    memcpy(w.sta.ssid, cfg_current()->ssid, strnlen(cfg_current()->ssid, sizeof(w.sta.ssid)));
-    memcpy(w.sta.password, cfg_current()->pass, strnlen(cfg_current()->pass, sizeof(w.sta.password)));
+    memcpy(w.sta.ssid, cfg()->ssid, strnlen(cfg()->ssid, sizeof(w.sta.ssid)));
+    memcpy(w.sta.password, cfg()->pass, strnlen(cfg()->pass, sizeof(w.sta.password)));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     esp_wifi_set_config(WIFI_IF_STA, &w);
     //esp_wifi_start();
@@ -65,11 +66,7 @@ void ntp_init(void)
     // Get NTP time from the net.
     ESP_LOGI("ntp", "Initializing SNTP");
     static char s_ntp_ip[40];
-    //if (nvs_read_str("jst", "ntpip", s_ntp_ip, &len) != ESP_OK) 
-    {
-        strlcpy(s_ntp_ip, cfg_current()->ntp, sizeof(s_ntp_ip));   // fallback-default
-        ESP_LOGW("ntp", "ntpip niet in NVS, default gebruikt");
-    }
+    strlcpy(s_ntp_ip, cfg()->ntp, sizeof(s_ntp_ip));   // fallback-default
 
     esp_sntp_config_t config = {0};
     config.start = true;                        // start SNTP service explicitly (after connecting)
@@ -123,35 +120,71 @@ void net_wifi_off(void)
     set_led( 0, 0, 0);
 }
 
-esp_err_t net_send_batch(const char *json)
+// Helper function to avoid including an entire json library. Get one field string value.
+static bool json_field(const char *input, const char *name, char *field, size_t n)
 {
-    // 1. wacht op IP (first-time connect duurt ~1-3 s)
-    // Nu gedaan door net_wifi_on()
+    char pat[24];
+    snprintf(pat, sizeof(pat), "\"%s\":", name);
 
-    // 2. POST de batch
+    const char *p = strstr(input, pat);
+    if (!p) return false;
+    p += strlen(pat);
+
+    while (*p == ' ' || *p == '\t') p++;    // Skips space(s)
+    if (*p != '"') return false;
+    p++;
+;
+    const char *q = strchr(p, '"'); // Breaks on escaped quotes
+    if (!q) return false;
+
+    size_t len = q - p;
+    if (len == 0 || len >= n) return false;
+
+    memcpy(field, p, len);
+    field[len] = '\0';
+    return true;
+}
+
+esp_err_t net_send_batch(const char *json, char *newfw, size_t newfwlen)
+{
     esp_http_client_config_t c = {
-        .host = cfg_current()->url,
-        .port = cfg_current()->port,
+        .host = cfg()->url,
+        .port = cfg()->port,
         .path = "/ingest",
         .timeout_ms = 10000,
     };
+
     esp_http_client_handle_t client = esp_http_client_init(&c);
     esp_http_client_set_method(client, HTTP_METHOD_POST);
     esp_http_client_set_header(client, "Content-Type", "application/json");
     esp_http_client_set_post_field(client, json, strlen(json));
-
-    esp_err_t err = esp_http_client_perform(client);
     int status = 0;
-    if (err == ESP_OK) {
-        status = esp_http_client_get_status_code(client);
-        // 3. lees antwoord (server_time) voor de drift-log
-        char resp[256] = "";
-        int len = esp_http_client_read(client, resp, sizeof(resp) - 1);
-        if (len > 0) { resp[len] = 0; ESP_LOGI(TAG, "antwoord: %s", resp); }
+
+    //esp_err_t err = esp_http_client_perform(client);
+    esp_err_t err = esp_http_client_open(client, strlen(json)); // Open + send headers
+    if (err == ESP_OK)
+    {
+        int w = esp_http_client_write(client, json, strlen(json)); // Send body.
+        if (w == strlen(json))
+        {
+            int total = esp_http_client_fetch_headers(client);  // Read answer headers
+            ESP_LOGD(TAG, "reply: %d bytes underway", total);
+            status = esp_http_client_get_status_code(client);
+            char resp[256];
+            int len = esp_http_client_read(client, resp, sizeof(resp)-1);
+            if (len > 0)
+            {
+                resp[len] = 0;
+                ESP_LOGI(TAG, "Reply: %s", resp);
+                json_field(resp, "fw", newfw, newfwlen);
+                ESP_LOGI(TAG, "latest firmware is %s", newfw);
+            }
+        }
+
     }
     esp_http_client_cleanup(client);
-
-    if (err == ESP_OK && status == 200) {
+    if (err == ESP_OK && status == 200) 
+    {
         ESP_LOGI(TAG, "POST ok (200)");
         return ESP_OK;
     }

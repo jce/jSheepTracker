@@ -21,4 +21,4 @@ typedef struct {
 bool cfg_load(void);
 
 /* Live exemplaar (gevuld na cfg_load). */
-const cfg_t *cfg_current(void);
+const cfg_t *cfg(void);

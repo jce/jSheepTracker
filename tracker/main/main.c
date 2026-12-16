@@ -21,6 +21,8 @@
 #include "i2c.h"
 #include "config.h"
 #include "esp_app_desc.h"
+#include "ota.h"
+#include "esp_ota_ops.h"
 
 #define DEBUG
 
@@ -31,8 +33,6 @@
 //#define EVT_SLEEP_OK    (EVT_MEAS_DONE | EVT_TX_DONE)
 static QueueHandle_t s_send_q;
 void send_task(void*);
-
-
 
 void measure(void)
 {
@@ -49,6 +49,7 @@ void app_main(void)
 {
     nvs_flash_init();
     cfg_load();
+    ota_register_event_callbacks();
     configure_led(); 
     vbat_init();
     i2c_init();
@@ -119,10 +120,12 @@ void send_task(void *arg)
         size_t num = 0, len = 0;    // Num is num of records in json, len is num of chars in json.
         char json[4096];
         char record[512];
+        #define NEWFWLEN 128
+        char newfw[NEWFWLEN] = {0};
         while(data_size() > 0)
         {
             const esp_app_desc_t *app = esp_app_get_description();
-            len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"fw\":\"%s\",\"records\":[", cfg_current()->name, app->version);
+            len += snprintf(json, sizeof(json), "{\"sheep\":\"%s\",\"fw\":\"%s\",\"records\":[", cfg()->name, app->version);
             while (get_json_record(record, sizeof(record), num) && strlen(record) + len + 4 <= sizeof(json))
             {
                 if (have_one)
@@ -132,7 +135,7 @@ void send_task(void *arg)
                 num++;
             }
             len += snprintf(json+len, sizeof(json) - len, "]}");
-            esp_err_t r = net_send_batch(json);
+            esp_err_t r = net_send_batch(json, newfw, NEWFWLEN);
             ESP_LOGI("send", "POST %s", r == ESP_OK ? "ok" : "failed");
             if (r != ESP_OK)
                 break;
@@ -140,7 +143,19 @@ void send_task(void *arg)
             num = 0;
             len = 0;
             have_one = false;
-        }      
+
+            const esp_partition_t *running = esp_ota_get_running_partition();
+            esp_ota_img_states_t state;
+            if (esp_ota_get_state_partition(running, &state) == ESP_OK)
+                if (state == ESP_OTA_IMG_PENDING_VERIFY)
+                {
+                    esp_ota_mark_app_valid_cancel_rollback();
+                    ESP_LOGI("ota", "New firmware verified for bootloader.");
+                }
+        }
+
+        ota_update(newfw);
+
         net_wifi_off();
     }
 }
