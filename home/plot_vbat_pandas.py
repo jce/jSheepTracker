@@ -4,7 +4,7 @@ from datetime import datetime
 import matplotlib.pyplot as plt
 import pandas as pd
 
-sheep = "DevSheep"
+sheep = "Eira"
 db = json.load(open("db.json"))
 
 recs = db["sheep"][sheep]["data"]

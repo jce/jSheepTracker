@@ -4,8 +4,8 @@ from urllib.parse import urlparse, unquote
 import json, os, time
 import esp_app_desc
 
-LATE_S = 180
-CRIT_S = 300
+LATE_S = 930
+CRIT_S = 1860
 
 class JSTServer(HTTPServer):
     def __init__(self, addr, handler, db):

@@ -24,7 +24,8 @@
 #include "ota.h"
 #include "esp_ota_ops.h"
 
-#define LOW_BATTERY_MV 3050
+#define LOW_BATTERY_MV  3050
+#define POST_TIME_S     900
 //#define DEBUG
 
 //static EventGroupHandle_t sync_ev;
@@ -48,6 +49,7 @@ void measure(void)
     if (d.ubat <= LOW_BATTERY_MV)
     {
         ESP_LOGE("main", "Battery low, shutting down.");
+        set_led(0,0,0);
         esp_deep_sleep_start();
     }
 }
@@ -73,7 +75,7 @@ void app_main(void)
         measure();
 
         count++;
-        if (count >= 60)
+        if (count >= POST_TIME_S)
         {
             count = 0;
             uint8_t msg = 1;
@@ -91,9 +93,9 @@ void app_main(void)
         {
             int sleeptime = 990ULL * 1000;
             esp_sleep_enable_timer_wakeup(sleeptime);  /* µs! */
-            esp_err_t err = esp_light_sleep_start();
+            /*esp_err_t err =*/ esp_light_sleep_start();
             //vTaskStepTick(pdMS_TO_TICKS(sleeptime));
-            ESP_LOGI("main", "wake: t=%lld, err=%d, cause=%d", esp_timer_get_time(), err, esp_sleep_get_wakeup_cause());
+            //ESP_LOGI("main", "wake: t=%lld, err=%d, cause=%d", esp_timer_get_time(), err, esp_sleep_get_wakeup_cause());
         }
 #endif
     }
