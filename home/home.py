@@ -68,7 +68,7 @@ class handler(BaseHTTPRequestHandler):
                 rows.append(
                     f"<tr><td>{uid}</td>"
                     f"<td style='color:{color}'>{int(age)}s geleden</td>"
-                    f"<td>{u['data'][-1]['vbat'] / 1000:.3f} V</td>"
+                    f"<td>{u['data'][-20]['vbat'] / 1000:.3f} V</td>"
                     f"<td>{u.get('fw', '?')}</td></tr>"
                 )
             html = ("<html><body><table border=1 cellpadding=6>"

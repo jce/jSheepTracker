@@ -2,3 +2,4 @@ data
 *.swp
 db.json*
 __pycache__
+*.png
