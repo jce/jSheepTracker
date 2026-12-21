@@ -3,3 +3,6 @@ data
 db.json*
 __pycache__
 *.png
+secret.py
+*.sql.gz
+testspeed*
