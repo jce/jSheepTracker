@@ -153,12 +153,20 @@ yaw = []
 tip = []
 for ax, ay, az, rx, ry, rz in zip(data["accx"], data["accy"], data["accz"], data["rotx"], data["roty"], data["rotz"]):
     a = np.array([ax, ay, az])                      # a is total acceleration vector, assumed to be caused 100% by gravity
-    g_hat = a / np.linalg.norm(a)                   # a_hat is the unit vector, carrying only direction of gravity
+    n = np.linalg.norm(a)
+    if n < 1e-6:
+        grx.append(grx[-1] if grx else 0.0)
+        gry.append(gry[-1] if gry else 0.0)
+        grz.append(grz[-1] if grz else 0.0)
+        yaw.append(yaw[-1] if yaw else 0.0)
+        tip.append(tip[-1] if tip else 0.0)
+        continue;
+    g_hat = a / n                                  # a_hat is the unit vector, carrying only direction of gravity
     grx.append( g_hat[0] )
     gry.append( g_hat[1] )
     grz.append( g_hat[2] )
     w = np.array([rx, ry, rz])                     # w is the total rotation vector.
-    yaw_ = np.dot(w, g_hat)                         # yaw_ is the amount of rotation around the a_hat (gravity) direction.
+    yaw_ = np.dot(w, g_hat)                        # yaw_ is the amount of rotation around the a_hat (gravity) direction.
 
     yaw.append( yaw_ )
     tip.append( np.linalg.norm(w - yaw_ * g_hat) )
