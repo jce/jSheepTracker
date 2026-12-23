@@ -90,20 +90,29 @@ def avgarr(x):
         count += 1
     return sumx/count
 
-def intarr(x):  
+def intarr(tin, xin):  
     sum = 0.0
+    t1 = tin[0]
+    x1 = xin[0]
     rv = []
-    for x_ in x:
-        sum += x_
+    for t2, x2 in zip(tin, xin):
+        dt = (t2-t1).total_seconds()
+        sum += ((x1+x2)/2) * dt
         rv.append(sum)
+        t1 = t2
+        x1 = x2
     return rv
 
-def diffarr(x):
-    x1 = x[0]
+def diffarr(tin, xin):
+    t1 = tin[0]
+    x1 = xin[0]
     rv = []
-    for x_ in x:
-        x2 = x_
-        rv.append(x2-x1)
+    for t2, x2 in zip(tin, xin):
+        dt = (t2-t1).total_seconds()
+        if (dt == 0.0):
+            dt = 1.0
+        rv.append((x2-x1)/dt)
+        t1 = t2
         x1 = x2
     return rv
 
@@ -156,14 +165,14 @@ for ax, ay, az, rx, ry, rz in zip(data["accx"], data["accy"], data["accz"], data
 
 yaw_abs = absarr(yaw)
 yaw_lp = lpfarr(T, yaw_abs, 1000)
-yaw_lp_sum = intarr(yaw_lp)
+yaw_lp_sum = intarr(T, yaw_lp)
 
 ax4.plot(TG, gapped(yaw_lp), label="abs(yaw)->lp")
 ax4.set_ylabel("unrest")
 ax4.legend(loc="upper right", fontsize=8)
 ax4.grid(True, alpha=0.3)
 
-ax5.plot(TG, gapped(lpfarr(T, absarr(lpfarr(T, diffarr(data["magx"]), 1)), 1000)), label="lpf(abs(diff(magx)))")
+ax5.plot(TG, gapped(lpfarr(T, absarr(lpfarr(T, diffarr(T, data["magx"]), 1)), 1000)), label="lpf(abs(diff(magx)))")
 ax5.set_ylabel("unrest")
 ax5.legend(loc="upper right", fontsize=8)
 ax5.grid(True, alpha=0.3)
