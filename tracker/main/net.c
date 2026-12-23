@@ -87,7 +87,7 @@ static void sntp_event_cb(struct timeval *tv)
 {
     struct tm tm;
     gmtime_r(&tv->tv_sec, &tm);
-    ESP_LOGI("ntp", "sync completed: %d-%d-%d %d:%d:%d",
+    ESP_LOGI("ntp", "sync completed: %d-%d-%d %d:%02d:%02d",
             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
             tm.tm_hour, tm.tm_min, tm.tm_sec);
 }
@@ -234,6 +234,7 @@ void net_time_sync(void)
         ESP_LOGW("ntp", "Time sync failed.");
     time(&now);
     gmtime_r(&now, &timeinfo);
-    ESP_LOGI("ntp", "got time: %d-%d-%d %d:%d:%d (%lld)",timeinfo.tm_mday , timeinfo.tm_mon+1, timeinfo.tm_year+1900, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec, (long long) now);
+    // Somehow this does not work, we do not get a proper time even though sync_wait returned non-timeout.
+    //ESP_LOGI("ntp", "got time: %d-%d-%d %d:%02d:%02d (%lld)",timeinfo.tm_mday , timeinfo.tm_mon+1, timeinfo.tm_year+1900, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec, (long long) now);
     print_servers();
 }

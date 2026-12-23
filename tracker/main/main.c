@@ -67,13 +67,10 @@ void app_main(void)
     net_init();
 
     int count = 0;
+    int64_t next = esp_timer_get_time();
     while (1) 
     {
-        //ESP_LOGI("main", "Blinking led");
-        //ESP_LOGI("main", "loop: t=%lld", esp_timer_get_time());
-        //blink_led(10, 0, 8, 0);
         measure();
-
         count++;
         if (count >= POST_TIME_S)
         {
@@ -83,23 +80,25 @@ void app_main(void)
             ESP_LOGI("main", "sending event to send_task thread");
             xQueueSend(s_send_q, &msg, 0);
         }
-
-#ifdef DEBUG
-        vTaskDelay((1000-10) / portTICK_PERIOD_MS);
-#else
-        if (post_task_active)
-            vTaskDelay((1000-10) / portTICK_PERIOD_MS);
-        else
+        next += 1000000;
+        int64_t remaining = next - esp_timer_get_time();
+        if (remaining > 0)
         {
-            int sleeptime = 990ULL * 1000;
-            esp_sleep_enable_timer_wakeup(sleeptime);  /* µs! */
+#ifdef DEBUG
+            vTaskDelay(remaining / 1000 / portTICK_PERIOD_MS);
+#else
+            if (post_task_active)
+                vTaskDelay(remaining / 1000 / portTICK_PERIOD_MS);
+            else
+            {
+               esp_sleep_enable_timer_wakeup(remaining);  /* µs! */
             /*esp_err_t err =*/ esp_light_sleep_start();
             //vTaskStepTick(pdMS_TO_TICKS(sleeptime));
             //ESP_LOGI("main", "wake: t=%lld, err=%d, cause=%d", esp_timer_get_time(), err, esp_sleep_get_wakeup_cause());
-        }
+            }
 #endif
+        }
     }
-
     net_deinit();
     vbat_deinit();
 }
