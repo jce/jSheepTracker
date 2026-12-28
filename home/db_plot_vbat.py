@@ -30,7 +30,7 @@ for name, fw, last_seen, last_t, vbat in dbrw.status():
         ax.plot(t, v, marker=".", ms=2, label=f"{name} ({vbat/1000:.2f} V)")
 
 ax.set_xlabel("tijd")
-ax.set_ylabel("accuspanning (V)")
+ax.set_ylabel("accuspanning (mV)")
 ax.legend()
 ax.grid(alpha=0.3)
 fig.autofmt_xdate()
