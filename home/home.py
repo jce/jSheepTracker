@@ -1,12 +1,30 @@
 #!/bin/python3
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, unquote
-import json, os, time
+import json, os, time, threading, queue
 import esp_app_desc
-import dbrw
+import dbrw, home_graph
 
 LATE_S = 930
 CRIT_S = 1860
+INTERVAL = 300
+
+stop_event = threading.Event()
+
+def interpreter_worker():
+    while not stop_event.is_set():
+        # Do the work
+        #try:
+        home_graph.plot_sheep_graphs()
+        #    print("Work work work")
+        #    pass
+        #except Exception:
+        #    pass
+
+        # Wait for the remainder of the time
+        now = time.monotonic()
+        next_run = (int(now / INTERVAL) + 1) * INTERVAL
+        stop_event.wait(next_run - now)
 
 class JSTServer(HTTPServer):
     def __init__(self, addr, handler):
@@ -109,11 +127,16 @@ class handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     server = JSTServer(('', 8001), handler)
+    worker = threading.Thread(target=interpreter_worker, name="interpreter", daemon=True)
+    worker.start()
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print('Shutting down...')
     finally:
+        stop_event.set()
+        worker.join(timeout=5)
         server.server_close()
 
 

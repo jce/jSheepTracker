@@ -9,63 +9,6 @@ HOURS = 24
 GAP = 1.5 * 1_000_000 
 headless = False
 
-if headless:
-    matplotlib.use("Agg")  # 2B is headless
-
-if len(sys.argv) < 2:
-    sys.exit(f"usage: {sys.argv[0]} <sheep> [hours]")
-s = sys.argv[1]
-if len(sys.argv) > 2:
-    HOURS = float(sys.argv[2])
-
-names = []
-for name, fw, last_seen, last_t, vbat in dbrw.status():
-    names.append(name)
-
-if s not in names:
-    sys.exit(f"No sheep {s!r} in database")
-
-datadb = dbrw.columns(s, since_s=time.time()-HOURS*3600)
-
-data = {} # Dict of lists, just as datadb. Only this one is with gaps.
-for d in datadb:
-    data[d] = []
-
-# Find gaps and put them straight in the dataset. No separate gap list.
-for d in datadb:
-    data[d].append( datadb[d][0] )
-for i in range(1, len(datadb["t"])):       # For each record line starting from 1
-    if (datadb["t"][i] - datadb["t"][i-1]) >= GAP:
-        for d in datadb:
-            if d == "t":
-                data["t"].append( (datadb["t"][i] + datadb["t"][i-1])/2 )
-            else:
-                data[d].append( float("nan") )
-    for d in datadb:
-        data[d].append( datadb[d][i] )    
-
-data["t"] = [ t / 1_000_000 for t in data["t"] ]
-T = [datetime.fromtimestamp(d) for d in data["t"]]
-
-fig, (ax1, ax2, ax3, ax4, ax5, ax6) = plt.subplots(6, 1, sharex=True, figsize=(14, 9))
-fig.suptitle(f"{s}, last {HOURS:g} hour")
-
-for kanaal, as_, titel in ((("magx","magy","magz"), ax1, "magnet (counts)"),
-                           (("accx","accy","accz", "acc"), ax2, "accel (counts)"),
-                           (("rotx","roty","rotz"), ax3, "gyro (counts)")):
-    for kanaal_ in kanaal:
-        if kanaal_ == "acc":
-            acc = []
-            for x, y, z in zip(data["accx"], data["accy"], data["accz"]):
-                acc.append( math.hypot(x, y, z) )
-            as_.plot(T, acc, label=kanaal_)
-        else:
-            as_.plot(T, data[kanaal_], label=kanaal_)
-    as_.set_ylabel(titel)
-    as_.legend(loc="upper left", fontsize=8)
-    as_.grid(True, alpha=0.3)
-    as_.set_ylabel(titel)
-
 def avgarr(x):
     sumx = 0
     count = 0
@@ -205,75 +148,136 @@ def changes_per_hour(t, x):
 
     return rv_t, rv_x
 
-grx = [] 
-gry = [] 
-grz = [] 
-yaw = [] 
-for ax, ay, az, rx, ry, rz in zip(data["accx"], data["accy"], data["accz"], data["rotx"], data["roty"], data["rotz"]):
-    if not math.isnan(ax) and not math.isnan(ay) and not math.isnan(az) and not math.isnan(rx) and not math.isnan(ry) and not math.isnan(rz):
-        a = np.array([ax, ay, az])                      # a is total acceleration vector, assumed to be caused 100% by gravity
-        n = np.linalg.norm(a)
-        if n < 1e-6:
-            grx.append(grx[-1] if grx else 0.0)
-            gry.append(gry[-1] if gry else 0.0)
-            grz.append(grz[-1] if grz else 0.0)
-            yaw.append(yaw[-1] if yaw else 0.0)
-            continue;
-        g_hat = a / n                                  # a_hat is the unit vector, carrying only direction of gravity
-        grx.append( g_hat[0] )
-        gry.append( g_hat[1] )
-        grz.append( g_hat[2] )
-        w = np.array([rx, ry, rz])                     # w is the total rotation vector.
-        yaw_ = np.dot(w, g_hat)                        # yaw_ is the amount of rotation around the a_hat (gravity) direction.
-        yaw.append( yaw_ )
-    else: # Any of the inputs are nan:
-        yaw.append( float("nan") )
+def main():
+    if headless:
+        matplotlib.use("Agg")  # 2B is headless
 
-yaw_abs = absarr(lpfarr(data["t"], yaw, 15))
-yaw_abs_lpf = lpfarr(data["t"], yaw_abs, 200)
-ax4.plot(T, yaw_abs_lpf, label=f"yaw->lpf({15})->abs->lpf({200})")
-#magx_abs = absarr(lpfarr(T, diffarr(T, data["magx"]), 400))
-#ax4.plot(T, lpfarr(T, magx_abs, 400), label=f"diff(magx)->lpf({400})->abs->lpf({400})")
+    if len(sys.argv) < 2:
+        sys.exit(f"usage: {sys.argv[0]} <sheep> [hours]")
+    s = sys.argv[1]
+    if len(sys.argv) > 2:
+        HOURS = float(sys.argv[2])
 
-ax4.set_ylabel("unrest")
-ax4.legend(loc="upper left", fontsize=8)
-ax4.grid(True, alpha=0.3)
+    names = []
+    for name, fw, last_seen, last_t, vbat in dbrw.status():
+        names.append(name)
 
-#for a in [100, 200, 300, 400, 500, 700, 900, 1200]:
-#    for b in [1]:
-#        ax5.plot(TG, gapped(unit(lpfarr(T, absarr(lpfarr(T, diffarr(T, data["magx"]), a)), a))), label=f"diff(magx)->lpf({a})->abs->lpf({a})")
-#ax5.plot(TG, gapped(unit(intarr(T, yaw_abs))), label=f"sum(yaw_abs)")
-#ax5.plot(TG, gapped(unit(intarr(T, magx_abs))), label=f"sum(magx_abs)")
+    if s not in names:
+        sys.exit(f"No sheep {s!r} in database")
 
-tau = 20_000
-unrest = lpfarr(data["t"], yaw_abs, tau, begin=60)
-ax5.plot(T, unrest, label=f"yaw->lpf({15})->abs->lpf({tau})")
-ax5.axhline(y=29, color='red', linestyle='--')
-ax5.axhline(y=100, color='orange', linestyle='--')
+    datadb = dbrw.columns(s, since_s=time.time()-HOURS*3600)
 
-ax5.set_ylabel("alarm")
-ax5.legend(loc="upper left", fontsize=8)
-ax5.grid(True, alpha=0.3)
+    data = {} # Dict of lists, just as datadb. Only this one is with gaps.
+    for d in datadb:
+        data[d] = []
 
-hy, y = hyst(yaw_abs_lpf, 50, 20)
-ax4.plot(T, hy, label=f"Unrest hysteresis")
+    # Find gaps and put them straight in the dataset. No separate gap list.
+    for d in datadb:
+        data[d].append( datadb[d][0] )
+    for i in range(1, len(datadb["t"])):       # For each record line starting from 1
+        if (datadb["t"][i] - datadb["t"][i-1]) >= GAP:
+            for d in datadb:
+                if d == "t":
+                    data["t"].append( (datadb["t"][i] + datadb["t"][i-1])/2 )
+                else:
+                    data[d].append( float("nan") )
+        for d in datadb:
+            data[d].append( datadb[d][i] )    
 
-cpht, cphv = changes_per_hour(data["t"], hy)
-cphT = [datetime.fromtimestamp(d * 3600) for d in cpht]
+    data["t"] = [ t / 1_000_000 for t in data["t"] ]
+    T = [datetime.fromtimestamp(d) for d in data["t"]]
 
-ax6.plot(T, y, label="Feeding")
-ax6.step(cphT, cphv, label="changes per hour", where="post")
-ax6.axhline(y=5.5, color='purple', linestyle='--')
-ax6.set_ylabel("change")
-ax6.legend(loc="upper left", fontsize=8)
-ax6.grid(True, alpha=0.3)
+    fig, (ax1, ax2, ax3, ax4, ax5, ax6) = plt.subplots(6, 1, sharex=True, figsize=(14, 9))
+    fig.suptitle(f"{s}, last {HOURS:g} hour")
 
-ax6.set_xlabel("tijd")
-fig.tight_layout()
-if headless:
-    uit = f"{s}_{UREN:g}u.png"
-    fig.savefig(uit, dpi=120)
-    print(f"{len(recs)} records geplot -> {uit}")
-else:
-    plt.show()
+    for kanaal, as_, titel in ((("magx","magy","magz"), ax1, "magnet (counts)"),
+                               (("accx","accy","accz", "acc"), ax2, "accel (counts)"),
+                               (("rotx","roty","rotz"), ax3, "gyro (counts)")):
+        for kanaal_ in kanaal:
+            if kanaal_ == "acc":
+                acc = []
+                for x, y, z in zip(data["accx"], data["accy"], data["accz"]):
+                    acc.append( math.hypot(x, y, z) )
+                as_.plot(T, acc, label=kanaal_)
+            else:
+                as_.plot(T, data[kanaal_], label=kanaal_)
+        as_.set_ylabel(titel)
+        as_.legend(loc="upper left", fontsize=8)
+        as_.grid(True, alpha=0.3)
+        as_.set_ylabel(titel)
 
+
+    grx = [] 
+    gry = [] 
+    grz = [] 
+    yaw = [] 
+    for ax, ay, az, rx, ry, rz in zip(data["accx"], data["accy"], data["accz"], data["rotx"], data["roty"], data["rotz"]):
+        if not math.isnan(ax) and not math.isnan(ay) and not math.isnan(az) and not math.isnan(rx) and not math.isnan(ry) and not math.isnan(rz):
+            a = np.array([ax, ay, az])                      # a is total acceleration vector, assumed to be caused 100% by gravity
+            n = np.linalg.norm(a)
+            if n < 1e-6:
+                grx.append(grx[-1] if grx else 0.0)
+                gry.append(gry[-1] if gry else 0.0)
+                grz.append(grz[-1] if grz else 0.0)
+                yaw.append(yaw[-1] if yaw else 0.0)
+                continue;
+            g_hat = a / n                                  # a_hat is the unit vector, carrying only direction of gravity
+            grx.append( g_hat[0] )
+            gry.append( g_hat[1] )
+            grz.append( g_hat[2] )
+            w = np.array([rx, ry, rz])                     # w is the total rotation vector.
+            yaw_ = np.dot(w, g_hat)                        # yaw_ is the amount of rotation around the a_hat (gravity) direction.
+            yaw.append( yaw_ )
+        else: # Any of the inputs are nan:
+            yaw.append( float("nan") )
+
+    yaw_abs = absarr(lpfarr(data["t"], yaw, 15))
+    yaw_abs_lpf = lpfarr(data["t"], yaw_abs, 200)
+    ax4.plot(T, yaw_abs_lpf, label=f"yaw->lpf({15})->abs->lpf({200})")
+    #magx_abs = absarr(lpfarr(T, diffarr(T, data["magx"]), 400))
+    #ax4.plot(T, lpfarr(T, magx_abs, 400), label=f"diff(magx)->lpf({400})->abs->lpf({400})")
+
+    ax4.set_ylabel("unrest")
+    ax4.legend(loc="upper left", fontsize=8)
+    ax4.grid(True, alpha=0.3)
+
+    #for a in [100, 200, 300, 400, 500, 700, 900, 1200]:
+    #    for b in [1]:
+    #        ax5.plot(TG, gapped(unit(lpfarr(T, absarr(lpfarr(T, diffarr(T, data["magx"]), a)), a))), label=f"diff(magx)->lpf({a})->abs->lpf({a})")
+    #ax5.plot(TG, gapped(unit(intarr(T, yaw_abs))), label=f"sum(yaw_abs)")
+    #ax5.plot(TG, gapped(unit(intarr(T, magx_abs))), label=f"sum(magx_abs)")
+
+    tau = 20_000
+    unrest = lpfarr(data["t"], yaw_abs, tau, begin=60)
+    ax5.plot(T, unrest, label=f"yaw->lpf({15})->abs->lpf({tau})")
+    ax5.axhline(y=29, color='red', linestyle='--')
+    ax5.axhline(y=100, color='orange', linestyle='--')
+
+    ax5.set_ylabel("alarm")
+    ax5.legend(loc="upper left", fontsize=8)
+    ax5.grid(True, alpha=0.3)
+
+    hy, y = hyst(yaw_abs_lpf, 50, 20)
+    ax4.plot(T, hy, label=f"Unrest hysteresis")
+
+    cpht, cphv = changes_per_hour(data["t"], hy)
+    cphT = [datetime.fromtimestamp(d * 3600) for d in cpht]
+
+    ax6.plot(T, y, label="Feeding")
+    ax6.step(cphT, cphv, label="changes per hour", where="post")
+    ax6.axhline(y=5.5, color='purple', linestyle='--')
+    ax6.set_ylabel("change")
+    ax6.legend(loc="upper left", fontsize=8)
+    ax6.grid(True, alpha=0.3)
+
+    ax6.set_xlabel("tijd")
+    fig.tight_layout()
+    if headless:
+        uit = f"{s}_{UREN:g}u.png"
+        fig.savefig(uit, dpi=120)
+        print(f"{len(recs)} records geplot -> {uit}")
+    else:
+        plt.show()
+
+if __name__ == '__main__':
+    main()
