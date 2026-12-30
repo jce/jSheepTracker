@@ -216,10 +216,10 @@ def main():
             a = np.array([ax, ay, az])                      # a is total acceleration vector, assumed to be caused 100% by gravity
             n = np.linalg.norm(a)
             if n < 1e-6:
-                grx.append(grx[-1] if grx else 0.0)
-                gry.append(gry[-1] if gry else 0.0)
-                grz.append(grz[-1] if grz else 0.0)
-                yaw.append(yaw[-1] if yaw else 0.0)
+                grx.append(0.0)
+                gry.append(0.0)
+                grz.append(0.0)
+                yaw.append(0.0)
                 continue;
             g_hat = a / n                                  # a_hat is the unit vector, carrying only direction of gravity
             grx.append( g_hat[0] )
@@ -230,6 +230,8 @@ def main():
             yaw.append( yaw_ )
         else: # Any of the inputs are nan:
             yaw.append( float("nan") )
+
+    #======================================================================================================
 
     yaw_abs = absarr(lpfarr(data["t"], yaw, 15))
     yaw_abs_lpf = lpfarr(data["t"], yaw_abs, 200)
@@ -247,6 +249,8 @@ def main():
     #ax5.plot(TG, gapped(unit(intarr(T, yaw_abs))), label=f"sum(yaw_abs)")
     #ax5.plot(TG, gapped(unit(intarr(T, magx_abs))), label=f"sum(magx_abs)")
 
+    #======================================================================================================
+
     tau = 20_000
     unrest = lpfarr(data["t"], yaw_abs, tau, begin=60)
     ax5.plot(T, unrest, label=f"yaw->lpf({15})->abs->lpf({tau})")
@@ -256,6 +260,8 @@ def main():
     ax5.set_ylabel("alarm")
     ax5.legend(loc="upper left", fontsize=8)
     ax5.grid(True, alpha=0.3)
+
+    #======================================================================================================
 
     hy, y = hyst(yaw_abs_lpf, 50, 20)
     ax4.plot(T, hy, label=f"Unrest hysteresis")

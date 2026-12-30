@@ -1,6 +1,7 @@
 #!/bin/python3
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, quote
+from html import escape
 import json, os, time, threading, queue
 import esp_app_desc
 import dbrw, home_graph
@@ -71,20 +72,38 @@ class handler(BaseHTTPRequestHandler):
             self.end_headers()
             now = time.time()
             rows = []
+            latest = read_latest_fw()
+            latest_fw = latest.get("version") if latest else ""
             for uid, fw, last_seen, last_record, vbat in dbrw.status():
+                uid_text = str(uid)
                 age = now - last_seen.timestamp()
                 color = "green" if age < LATE_S else ("orange" if age < CRIT_S else "red")
+                colorb = "green" if vbat > 3600 else ("orange" if vbat > 3400 else "red")
+                colorfw = "green" if fw == latest_fw else "orange"
+                graph_url = f"/graphs/{quote(uid_text, safe='')}.png?v={int(last_seen.timestamp())}"
+                graph = (   f"<img src='{escape(graph_url, quote=True)}' "
+                            f"alt='Graph {escape(uid_text, quote=True)}' "
+                            "style='width=600px;max-width:100%;height:auto;' loading='lazy'>")
                 rows.append(
-                    f"<tr><td>{uid}</td>"
-                    f"<td style='color:{color}'>{int(age)}s geleden</td>"
-                    f"<td>{vbat / 1000:.3f} V</td>"
-                    f"<td>{fw}</td></tr>"
+                    f"<tr><td>{escape(uid_text)}</td>"
+                    f"<td style='color:{color}'>{int(age)}s ago</td>"
+                    f"<td style='color:{colorb}'>{vbat / 1000:.3f}</td>"
+                    f"<td style='color:{colorfw}'>{escape(str(fw))}</td>"
+                    f"<td style='padding:0px'>{graph}</td></tr>"
                 )
 
-            html = ("<html><body><table border=1 cellpadding=6>"
-                    "<tr><th>schaap</th><th>laatste data</th><th>vbat</th><th>fw</th></tr>"
+            html = ("<html><head><meta http-equiv='refresh' content='60'></head><body><table border=1 cellpadding=6>"
+                    "<tr><th>sheep</th><th>last data</th><th>vbat [V]</th><th>firmware</th><th>graph</th></tr>"
                     + "".join(rows) + "</table></body></html>")
             self.wfile.write(html.encode()) 
+            return
+
+        if url.path.startswith('/graphs/'):
+            name = unquote(url.path[len('/graphs/'):])
+            if ('/' in name or '..' in name or name.startswith('.') or not name.endswith('.png')):
+                self._send_json(403, {'error':'forbidden'})
+                return
+            self._send_file("graphs/" + name, 'image/png')
             return
 
         if url.path == '/fw/latest.json':

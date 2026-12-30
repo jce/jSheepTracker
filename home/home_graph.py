@@ -46,7 +46,7 @@ def plot_sheep_graph(s, start, end):
             a = np.array([ax, ay, az])                      # a is total acceleration vector, assumed to be caused 100% by gravity
             n = np.linalg.norm(a)
             if n < 1e-6:
-                yaw.append(yaw[-1] if yaw else 0.0)
+                yaw.append(0.0)
                 continue;
             g_hat = a / n                                  # g_hat is the unit vector, carrying only direction of gravity
             w = np.array([rx, ry, rz])                     # w is the total rotation vector.
