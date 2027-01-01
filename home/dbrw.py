@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
 # db write module for home.py
 import pymysql, secret
 from pymysql.cursors import SSCursor
+import time
 
 INSERT_SQL = (
     "INSERT IGNORE INTO data "
@@ -133,7 +135,49 @@ def columns(unit, since_s=None, until_s=None, cols=None):
     finally:
         conn.close()
 
+def alarms(sheep=None, hours=24, now=None):
+    now =  int(now or time.time())
+    since = now - hours * 3600
+    conn = _connect()
+    sql = """
+        SELECT *
+        FROM alarm
+        WHERE time_reset IS NULL
+        OR (time_reset >= %s AND time_reset <= %s)
+        ORDER BY time_on DESC
+        """
+    params = [since, now]
+    if sheep is not None:
+        sql += " AND sheep = %s"
+        params.append(sheep)
 
+    cur = conn.cursor()
+    cur.execute(sql, params)
+    return cur.fetchall()
+    
+def alarm_ack(id, now=None):
+    now = int(now or time.time())
+    conn = _connect()
+    cur = conn.cursor()
+    sql = "UPDATE alarm SET time_ack = %s WHERE id = %s AND time_ack IS NULL"
+    cur.execute(sql, [now, id])
+    conn.commit()
+    count = cur.rowcount
+    cur.close()
+    return count
 
+def alarm_reset(id):
+    return
+
+if __name__ == '__main__':
+    al = alarms()
+    for a in al:
+        print(a)
+
+    print(alarm_ack(1))
+
+    al = alarms()
+    for a in al:
+        print(a)
 
 

@@ -57,7 +57,7 @@ def plot_sheep_graph(s, start, end):
 
     # Build up the graph
     matplotlib.use("Agg")
-    fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(12,2), dpi=100)
+    fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8,2), dpi=100)
     fig.subplots_adjust(left=0,right=1,bottom=0,top=1,hspace=0,wspace=0)
     ax1.grid(True, alpha=0.3)
     ax2.grid(True, alpha=0.3)

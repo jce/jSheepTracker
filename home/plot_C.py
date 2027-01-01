@@ -233,7 +233,7 @@ def main():
 
     #======================================================================================================
 
-    yaw_abs = absarr(lpfarr(data["t"], yaw, 15))
+    yaw_abs = absarr(lpfarr(data["t"], yaw, 15, begin=0))
     yaw_abs_lpf = lpfarr(data["t"], yaw_abs, 200)
     ax4.plot(T, yaw_abs_lpf, label=f"yaw->lpf({15})->abs->lpf({200})")
     #magx_abs = absarr(lpfarr(T, diffarr(T, data["magx"]), 400))
@@ -267,6 +267,8 @@ def main():
     ax4.plot(T, hy, label=f"Unrest hysteresis")
 
     cpht, cphv = changes_per_hour(data["t"], hy)
+    cpht.append(cpht[-1]+1)
+    cphv.append(cphv[-1])
     cphT = [datetime.fromtimestamp(d * 3600) for d in cpht]
 
     ax6.plot(T, y, label="Feeding")

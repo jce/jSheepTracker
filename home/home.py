@@ -1,7 +1,8 @@
 #!/bin/python3
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse, unquote, quote
+from urllib.parse import urlparse, unquote, quote, parse_qs
 from html import escape
+from datetime import datetime
 import json, os, time, threading, queue
 import esp_app_desc
 import dbrw, home_graph
@@ -12,15 +13,16 @@ INTERVAL = 300
 
 stop_event = threading.Event()
 
+def lt(ts):
+    if ts is None:
+        return ""
+    # Create a local time string, based on a unix timestamp.
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+
 def interpreter_worker():
     while not stop_event.is_set():
         # Do the work
-        #try:
         home_graph.plot_sheep_graphs()
-        #    print("Work work work")
-        #    pass
-        #except Exception:
-        #    pass
 
         # Wait for the remainder of the time
         now = time.monotonic()
@@ -38,6 +40,47 @@ def read_latest_fw():
         return fw
     except (OSError, ValueError):
         return None
+
+
+def reset_unit_alarms(uid_text):
+    """Reset getriggerde alarms voor één unit.
+
+    Probeer eerst een expliciete dbrw-API; val anders terug op de bekende
+    db-vorm {"units": {id: {...}}}.
+    """
+    for name in ('reset_alarms', 'clear_alarms', 'ack_alarms', 'reset_alarm'):
+        fn = getattr(dbrw, name, None)
+        if callable(fn):
+            try:
+                return bool(fn(uid_text))
+            except Exception:
+                pass
+    db = getattr(dbrw, 'db', None)
+    if db is None:
+        db = getattr(dbrw, 'DB', None)
+    if not isinstance(db, dict):
+        return False
+    units = db.get('units', db)
+    if not isinstance(units, dict):
+        return False
+    u = units.get(uid_text)
+    if not isinstance(u, dict):
+        return False
+    u['alarms'] = []
+    u['alarm'] = False
+    u['alarm_active'] = False
+    u.pop('alarm_since', None)
+    u.pop('last_alarm', None)
+    u.pop('last_alarm_text', None)
+    for name in ('save', 'flush', 'dirty'):
+        fn = getattr(dbrw, name, None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:
+                pass
+            break
+    return True
 
 class handler(BaseHTTPRequestHandler):
     timeout = 30
@@ -85,16 +128,30 @@ class handler(BaseHTTPRequestHandler):
                             f"alt='Graph {escape(uid_text, quote=True)}' "
                             "style='width=600px;max-width:100%;height:auto;' loading='lazy'>")
                 rows.append(
-                    f"<tr><td>{escape(uid_text)}</td>"
-                    f"<td style='color:{color}'>{int(age)}s ago</td>"
-                    f"<td style='color:{colorb}'>{vbat / 1000:.3f}</td>"
-                    f"<td style='color:{colorfw}'>{escape(str(fw))}</td>"
-                    f"<td style='padding:0px'>{graph}</td></tr>"
+                    f"<tr><td>"
+                    f"<div>{escape(uid_text)}</div>"
+                    f"<div style='color:{color}'>{int(age)}s ago</div>"
+                    f"<div style='color:{colorb}'>{vbat / 1000:.3f} V</div>"
+                    f"<div style='color:{colorfw}'>{escape(str(fw))}</div>"
+                    #f"<div><form method='post' action='/reset_alarms' style='margin:0'><input type='hidden' name='uid' value='{escape(uid_text, quote=True)}'><button type='submit'>reset alarms</button></form></div>"
+                    f"</td><td style='padding:0px'>{graph}</td></tr>"
                 )
 
             html = ("<html><head><meta http-equiv='refresh' content='60'></head><body><table border=1 cellpadding=6>"
-                    "<tr><th>sheep</th><th>last data</th><th>vbat [V]</th><th>firmware</th><th>graph</th></tr>"
-                    + "".join(rows) + "</table></body></html>")
+                    "<tr><th>sheep / data</th><th>graph</th></tr>"
+                    + "".join(rows) + "</table>")
+            html += "<br>Alarms<br><table border=1 cellpadding=6><tr><th>id</th><th>sheep</th><th>code</th><th>text</th><th>start</th><th>ack</th><th>off</th></tr>"
+            for a in dbrw.alarms():
+                ackhtml = lt(a[5])
+                if a[5] is None:
+                    ackhtml =  (f"<form method='post' action='/ack' style='margin:0'>"
+                                f"<input type='hidden' name='id' value={escape(str(a[0]), quote=True)}>"
+                                f"<button type='submit'>Ack</button></form>" )
+                html +=(f"<tr><td>{a[0]}</td><td>{escape(a[1])}</td><td>{escape(a[2])}</td><td>{escape(a[3])}</td>"
+                        f"<td>{lt(a[4])}</td><td>{ackhtml}</td><td>{lt(a[6])}</td></tr>")
+            html += "</table></body></html>"
+
+
             self.wfile.write(html.encode()) 
             return
 
@@ -122,7 +179,26 @@ class handler(BaseHTTPRequestHandler):
         self._send_json(404, {'error':'not found', 'path': url.path })
 
     def do_POST(self):
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
+        if path == '/ack':
+            n = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
+            qs = parse_qs(body)
+            id = (qs.get('id') or [''])[0]
+            if not id:
+                id = (parse_qs(url.query).get('id') or [''])[0]
+            ok = dbrw.alarm_ack(int(id)) if id else False
+            print(f'alarm_ack id={id!r} ok={ok}')
+            if ok:
+                self.send_response(303)
+                self.send_header('Location', '/status')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            else:
+                self._send_json(500, {'error': 'ack_alarms failed', 'id': id})
+            return
+
         if path != '/ingest':
             self._send_json(404, {'error':'Not found'})
             return
